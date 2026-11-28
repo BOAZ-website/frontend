@@ -1,1 +1,3 @@
-* @BOAZ-website/1st-frontend
+# 워크플로 파일과 CODEOWNERS 변경은 master 팀(서비스운영팀장) 승인 필수(engineering-playbook conventions/repos.md "룰셋 표준")
+/.github/workflows/ @BOAZ-website/master
+/.github/CODEOWNERS @BOAZ-website/master
