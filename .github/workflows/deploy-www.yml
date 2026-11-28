@@ -64,8 +64,14 @@ jobs:
         run: |
           test -f dist/index.html
           DEPLOY_ID="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::7}"
-          # 지금 올라가 있는 배포. 첫 배포(파일 없음)와 읽기 오류 모두 빈 값이 되며, 정리 단계에서 둘을 구분한다
-          PREV_ID="$(aws s3 cp "s3://$BUCKET/_deploys/current.txt" - 2>/dev/null || true)"
+          # 지금 올라가 있는 배포. 파일이 없으면(404, 첫 배포) 빈 값, 그 밖의 읽기 오류면 아무것도 올리기 전에 멈춘다
+          if PREV_ID="$(aws s3 cp "s3://$BUCKET/_deploys/current.txt" - 2> current-err.txt)"; then
+            :
+          elif grep -q "404" current-err.txt; then
+            PREV_ID=""
+          else
+            echo "::error::_deploys/current.txt를 읽지 못해 배포를 멈춥니다: $(cat current-err.txt)"; exit 1
+          fi
           echo "DEPLOY_ID=$DEPLOY_ID" >> "$GITHUB_ENV"
           echo "PREV_ID=$PREV_ID" >> "$GITHUB_ENV"
 

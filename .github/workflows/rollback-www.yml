@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy_id:
-        description: '되돌릴 배포 ID (예: 20261129T001500Z-abc1234). 비우면 지금 배포가 올라가기 직전에 올라가 있던 배포'
+        description: '되돌릴 배포 ID (예: 20261129T001500Z-abc1234). 비우면 지금 버전이 처음 배포될 때 그 직전에 올라가 있던 배포 (되돌린 뒤 다시 실행하면 더 이전으로 감)'
         required: false
         type: string
 
@@ -49,7 +49,8 @@ jobs:
           if [ -n "$INPUT_ID" ]; then
             id="$INPUT_ID"
           else
-            # 만든 순서가 아니라, 지금 배포가 올라가기 직전에 실제로 올라가 있던 배포로 되돌린다
+            # 만든 순서가 아니라, 지금 버전이 처음 배포될 때 그 직전에 실제로 올라가 있던 배포(prev.txt)로 되돌린다.
+            # 되돌린 버전에서 다시 실행하면 더 이전으로 간다 (방금 내린 문제 버전을 다시 올리지 않는다)
             id="$(aws s3 cp "s3://$BUCKET/_deploys/$current/prev.txt" - 2>/dev/null || true)"
             # shortcut: 이 워크플로 도입 전 운영본은 기록이 없어, 도입 후 첫 배포는 여기로 되돌릴 수 없다. 이전 커밋을 다시 배포한다
             [ -n "$id" ] || { echo "::error::$current 의 직전 배포 기록이 없습니다. 되돌릴 배포 ID를 직접 입력하세요. 새 배포 방식의 첫 배포라면 이전 커밋을 다시 배포해야 합니다. 남은 배포: $(tr '\n' ' ' < ids.txt)"; exit 1; }
