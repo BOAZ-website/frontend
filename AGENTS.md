@@ -23,8 +23,8 @@ Notion 문서, PR·이슈 본문, 저장소 안 문서(README 등)를 쓰거나 
 브랜치·이슈·PR·리뷰는 engineering-playbook을 따른다.
 - 공통: conventions/issue-pr.md, conventions/git.md, conventions/code-review.md
 - 이 저장소의 차이: conventions/repos.md의 frontend 행
-- 이슈 생성: tools/new-issue.sh(필수 6값), PR은 Closes 1개
+- 이슈 생성: engineering-playbook 저장소의 tools/new-issue.sh(playbook을 클론해 실행, 필수 6값), PR은 Closes 1개
 - AI 도구 사용: conventions/ai-usage.md
 이 저장소 고유 규칙(여기에만 둠):
-- 커밋: `type: 설명`(이슈 번호 선택. type은 feat fix refactor docs init style chore test deploy add del types), 훅 없음(lefthook `pre-commit`은 포맷만 실행)
+- 커밋: `type: 설명`(이슈 번호 선택. type은 feat fix refactor docs init style chore test deploy add del types), lefthook 훅 있음(`pre-commit`: lint·format·stylelint, `pre-push`: check-types, `commit-msg`: `commitlint.config.ts`로 커밋 메시지 검사)
 - PR 저장소별 확인: lint·stylelint·check-types·build 통과, UI 변경 시 스크린샷
