@@ -4,9 +4,10 @@ on:
   push:
     branches: [main]
 
+# 업로드 도중 취소되면 버킷이 섞인 채 남으므로 취소하지 않고 순서대로 실행한다 (rollback-www.yml과 같은 그룹)
 concurrency:
   group: deploy-www
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -50,14 +51,69 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ap-northeast-2
 
-      - name: Sync to S3
+      # index.html을 맨 마지막에 바꾼다. 그 전에 멈추면 옛 index.html과 옛 파일이 그대로 남아 화면이 깨지지 않는다.
+      # 옛 해시 파일은 바로 지우지 않는다. 배포 전에 페이지를 연 사용자가 옛 JS를 계속 받을 수 있게 한다.
+      - name: Upload to S3
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
         run: |
-          test -d dist
           test -f dist/index.html
-          aws s3 sync dist/ s3://${{ secrets.S3_BUCKET_WWW }} --delete
+          DEPLOY_ID="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::7}"
+          PREV_ID="$(aws s3 cp "s3://$BUCKET/_deploys/current.txt" - 2>/dev/null || true)"
+          echo "DEPLOY_ID=$DEPLOY_ID" >> "$GITHUB_ENV"
+          echo "PREV_ID=$PREV_ID" >> "$GITHUB_ENV"
+
+          # 1. 해시 파일 (dist/assets 바로 아래): 이름이 매번 바뀌므로 오래 캐시한다
+          aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude "images/*" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          # 2. 해시 없는 파일 (public/ 복사본, index.html 제외)
+          aws s3 sync dist "s3://$BUCKET" --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
+            --cache-control "no-cache"
+
+          # 3. 배포본 기록: 해시 없는 파일 사본과 해시 파일 목록. 되돌리기와 정리에 쓴다
+          aws s3 sync dist "s3://$BUCKET/_deploys/$DEPLOY_ID" --exclude "assets/*" --include "assets/images/*" \
+            --cache-control "no-cache"
+          (cd dist && find assets -maxdepth 1 -type f | sort) | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/manifest.txt"
+
+          # 4. 진입점 교체
+          aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+          echo "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/current.txt"
 
       - name: Invalidate CloudFront cache
         run: |
           aws cloudfront create-invalidation \
             --distribution-id ${{ secrets.CF_DIST_ID_WWW }} \
             --paths "/*"
+
+      # 최근 KEEP_COUNT개, KEEP_DAYS일 안의 배포, 바로 전 배포가 쓰는 해시 파일은 남긴다.
+      # 만료된 배포의 manifest에만 있는 파일을 지운다. 실패해도 배포는 끝났으므로 파일이 남는 쪽으로 멈춘다.
+      # shortcut: 해시 없는 파일(public/)은 지우지 않는다. public/에서 파일을 지우면 버킷에서 직접 지운다.
+      - name: Remove old hashed files
+        continue-on-error: true
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
+          KEEP_COUNT: 3
+          KEEP_DAYS: 7
+        run: |
+          ID_PATTERN='^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7}$'
+          # manifest.txt가 있는 폴더만 끝난 배포로 본다 (manifest를 올리기 전에 멈춘 폴더는 건드리지 않는다)
+          aws s3 ls "s3://$BUCKET/_deploys/" --recursive | awk '{ print $4 }' \
+            | sed -n 's|^_deploys/\([^/]*\)/manifest\.txt$|\1|p' \
+            | { grep -E "$ID_PATTERN" || true; } | sort > ids.txt
+          cutoff="$(date -u -d "-$KEEP_DAYS days" +%Y%m%dT%H%M%SZ)"
+          { tail -n "$KEEP_COUNT" ids.txt; awk -v c="$cutoff" '$0 >= c' ids.txt; echo "$DEPLOY_ID"; echo "$PREV_ID"; } \
+            | sort -u | comm -12 - ids.txt > keep.txt
+          comm -23 ids.txt keep.txt > expire.txt
+          if [ ! -s expire.txt ]; then echo "지울 배포 없음"; exit 0; fi
+
+          # manifest를 하나라도 못 읽으면 set -e로 멈춰 아무것도 지우지 않는다
+          : > keep-files.txt; : > expire-files.txt
+          while read -r id; do aws s3 cp "s3://$BUCKET/_deploys/$id/manifest.txt" - >> keep-files.txt; done < keep.txt
+          while read -r id; do aws s3 cp "s3://$BUCKET/_deploys/$id/manifest.txt" - >> expire-files.txt; done < expire.txt
+          comm -23 <(sort -u expire-files.txt) <(sort -u keep-files.txt) \
+            | { grep -E '^assets/[^/]+$' || true; } > delete.txt
+
+          echo "만료 배포: $(wc -l < expire.txt)개, 지울 파일: $(wc -l < delete.txt)개"
+          while read -r key; do aws s3 rm "s3://$BUCKET/$key"; done < delete.txt
+          while read -r id; do aws s3 rm --recursive "s3://$BUCKET/_deploys/$id/"; done < expire.txt
