@@ -1,0 +1,71 @@
+name: Rollback WWW
+
+# 빌드 없이 S3의 _deploys/<배포 ID>/ 사본을 루트로 되돌린다 (deploy-www.yml이 배포마다 남김)
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_id:
+        description: '되돌릴 배포 ID (예: 20261129T001500Z-abc1234). 비우면 지금 배포의 바로 전 배포'
+        required: false
+        type: string
+
+concurrency:
+  group: deploy-www
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Restore previous deploy
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-northeast-2
+
+      - name: Restore from _deploys
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
+          INPUT_ID: ${{ inputs.deploy_id }}
+        run: |
+          ID_PATTERN='^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7}$'
+          # manifest.txt가 있는 폴더만 끝난 배포로 본다
+          aws s3 ls "s3://$BUCKET/_deploys/" --recursive | awk '{ print $4 }' \
+            | sed -n 's|^_deploys/\([^/]*\)/manifest\.txt$|\1|p' \
+            | { grep -E "$ID_PATTERN" || true; } | sort > ids.txt
+          current="$(aws s3 cp "s3://$BUCKET/_deploys/current.txt" -)"
+
+          if [ -n "$INPUT_ID" ]; then
+            id="$INPUT_ID"
+          else
+            id="$(awk -v c="$current" '$0 < c' ids.txt | tail -n 1)"
+          fi
+          echo "현재: $current → 되돌릴 배포: ${id:-없음}"
+          echo "$id" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $id"; exit 1; }
+          grep -qx "$id" ids.txt || { echo "::error::_deploys/$id 에 끝난 배포 기록(manifest.txt)이 없습니다. 남은 배포: $(tr '\n' ' ' < ids.txt)"; exit 1; }
+
+          # 그 배포가 쓰는 해시 파일이 모두 남아 있는지 먼저 확인한다
+          aws s3 cp "s3://$BUCKET/_deploys/$id/manifest.txt" manifest.txt
+          missing=0
+          while read -r key; do
+            aws s3api head-object --bucket "$BUCKET" --key "$key" > /dev/null 2>&1 || { echo "없음: $key"; missing=1; }
+          done < manifest.txt
+          [ "$missing" -eq 0 ] || { echo "::error::해시 파일이 지워져 되돌릴 수 없습니다"; exit 1; }
+
+          # s3 sync는 크기와 시각만 비교해 같은 크기의 index.html을 건너뛸 수 있으므로 cp로 덮어쓴다. index.html은 마지막에.
+          aws s3 cp "s3://$BUCKET/_deploys/$id/" "s3://$BUCKET/" --recursive \
+            --exclude "index.html" --exclude "manifest.txt"
+          aws s3 cp "s3://$BUCKET/_deploys/$id/index.html" "s3://$BUCKET/index.html"
+          echo "$id" | aws s3 cp - "s3://$BUCKET/_deploys/current.txt"
+
+      - name: Invalidate CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CF_DIST_ID_WWW }} \
+            --paths "/*"
