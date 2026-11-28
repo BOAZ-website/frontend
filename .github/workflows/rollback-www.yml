@@ -5,13 +5,18 @@ on:
   workflow_dispatch:
     inputs:
       deploy_id:
-        description: '되돌릴 배포 ID (예: 20261129T001500Z-abc1234). 비우면 지금 배포의 바로 전 배포'
+        description: '되돌릴 배포 ID (예: 20261129T001500Z-abc1234). 비우면 지금 배포가 올라가기 직전에 올라가 있던 배포'
         required: false
         type: string
 
 concurrency:
   group: deploy-www
   cancel-in-progress: false
+
+# pipefail을 켜서 파이프 중간(aws s3 ls 등)의 실패를 숨기지 않는다
+defaults:
+  run:
+    shell: bash
 
 jobs:
   rollback:
@@ -44,7 +49,10 @@ jobs:
           if [ -n "$INPUT_ID" ]; then
             id="$INPUT_ID"
           else
-            id="$(awk -v c="$current" '$0 < c' ids.txt | tail -n 1)"
+            # 만든 순서가 아니라, 지금 배포가 올라가기 직전에 실제로 올라가 있던 배포로 되돌린다
+            id="$(aws s3 cp "s3://$BUCKET/_deploys/$current/prev.txt" - 2>/dev/null || true)"
+            # shortcut: 이 워크플로 도입 전 운영본은 기록이 없어, 도입 후 첫 배포는 여기로 되돌릴 수 없다. 이전 커밋을 다시 배포한다
+            [ -n "$id" ] || { echo "::error::$current 의 직전 배포 기록이 없습니다. 되돌릴 배포 ID를 직접 입력하세요. 새 배포 방식의 첫 배포라면 이전 커밋을 다시 배포해야 합니다. 남은 배포: $(tr '\n' ' ' < ids.txt)"; exit 1; }
           fi
           echo "현재: $current → 되돌릴 배포: ${id:-없음}"
           echo "$id" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $id"; exit 1; }

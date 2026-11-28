@@ -9,6 +9,11 @@ concurrency:
   group: deploy-www
   cancel-in-progress: false
 
+# shell을 지정하지 않으면 bash -e만 켜지고 pipefail이 없어, 파이프 중간(aws s3 ls 등)의 실패가 숨겨진다
+defaults:
+  run:
+    shell: bash
+
 jobs:
   deploy:
     name: Build & Deploy to S3
@@ -59,6 +64,7 @@ jobs:
         run: |
           test -f dist/index.html
           DEPLOY_ID="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::7}"
+          # 지금 올라가 있는 배포. 첫 배포(파일 없음)와 읽기 오류 모두 빈 값이 되며, 정리 단계에서 둘을 구분한다
           PREV_ID="$(aws s3 cp "s3://$BUCKET/_deploys/current.txt" - 2>/dev/null || true)"
           echo "DEPLOY_ID=$DEPLOY_ID" >> "$GITHUB_ENV"
           echo "PREV_ID=$PREV_ID" >> "$GITHUB_ENV"
@@ -71,9 +77,11 @@ jobs:
           aws s3 sync dist "s3://$BUCKET" --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
             --cache-control "no-cache"
 
-          # 3. 배포본 기록: 해시 없는 파일 사본과 해시 파일 목록. 되돌리기와 정리에 쓴다
+          # 3. 배포본 기록: 해시 없는 파일 사본, 직전에 올라가 있던 배포(prev.txt, 되돌리기 기본 대상), 해시 파일 목록.
+          #    manifest.txt를 마지막에 올려 기록이 끝났다는 표시로 쓴다
           aws s3 sync dist "s3://$BUCKET/_deploys/$DEPLOY_ID" --exclude "assets/*" --include "assets/images/*" \
             --cache-control "no-cache"
+          echo "$PREV_ID" | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/prev.txt"
           (cd dist && find assets -maxdepth 1 -type f | sort) | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/manifest.txt"
 
           # 4. 진입점 교체
@@ -101,6 +109,12 @@ jobs:
           aws s3 ls "s3://$BUCKET/_deploys/" --recursive | awk '{ print $4 }' \
             | sed -n 's|^_deploys/\([^/]*\)/manifest\.txt$|\1|p' \
             | { grep -E "$ID_PATTERN" || true; } | sort > ids.txt
+          # 방금 끝난 배포가 목록에 없으면 목록을 제대로 못 읽은 것이므로 지우지 않는다
+          grep -qx "$DEPLOY_ID" ids.txt || { echo "::warning::배포 목록에 $DEPLOY_ID 가 없어 정리를 건너뜁니다"; exit 1; }
+          # 직전 배포를 못 읽었는데 첫 배포가 아니면(다른 기록이 있으면) 직전 배포 파일을 지킬 수 없으므로 지우지 않는다
+          if [ -z "$PREV_ID" ] && grep -vqx "$DEPLOY_ID" ids.txt; then
+            echo "::warning::직전 배포 ID(current.txt)를 읽지 못해 정리를 건너뜁니다"; exit 1
+          fi
           cutoff="$(date -u -d "-$KEEP_DAYS days" +%Y%m%dT%H%M%SZ)"
           { tail -n "$KEEP_COUNT" ids.txt; awk -v c="$cutoff" '$0 >= c' ids.txt; echo "$DEPLOY_ID"; echo "$PREV_ID"; } \
             | sort -u | comm -12 - ids.txt > keep.txt
