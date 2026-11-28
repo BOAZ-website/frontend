@@ -18,8 +18,13 @@ Notion 문서, PR·이슈 본문, 저장소 안 문서(README 등)를 쓰거나 
 - 연결된 Notion 티켓이 있으면 템플릿의 첫 섹션(개요·Summary 등) 안에 링크를 적는다.
 - 고치지 않는 것: 회의 발언 기록 원문, 외부 자료 인용, 코드 블록, 다른 문서가 링크하는 파일·폴더 이름
 
-## 이슈와 PR 생성(engineering-playbook `conventions/issue-pr.md`)
+## 협업 규칙
 
-- 개발 작업은 GitHub 이슈를 먼저 만들고 Notion 티켓을 만든다. 이슈는 engineering-playbook `tools/new-issue.sh`로 만든다. Assignee, 작업 종류 라벨, Type, Priority, 보드("BOAZ-website project") 편입, Project 6개가 필수이며 스크립트가 한 번에 지정한다
-- PR 하나 = 이슈 하나. PR 본문에 `Closes #번호`를 적는다. 작업이 PR 여러 개로 나뉘면 `tools/new-issue.sh -p 상위번호`로 하위 이슈를 만들고 PR마다 하위 이슈 하나를 닫는다
-- PR은 Assignee(작성자)와 Reviewer(작성자가 아닌 사람 1명 이상)를 반드시 지정한다
+브랜치·이슈·PR·리뷰는 engineering-playbook을 따른다.
+- 공통: conventions/issue-pr.md, conventions/git.md, conventions/code-review.md
+- 이 저장소의 차이: conventions/repos.md의 frontend 행
+- 이슈 생성: tools/new-issue.sh(필수 6값), PR은 Closes 1개
+- AI 도구 사용: conventions/ai-usage.md
+이 저장소 고유 규칙(여기에만 둠):
+- 커밋: `type: 설명`(이슈 번호 선택. type은 feat fix refactor docs init style chore test deploy add del types), 훅 없음(lefthook `pre-commit`은 포맷만 실행)
+- PR 저장소별 확인: lint·stylelint·check-types·build 통과, UI 변경 시 스크린샷
