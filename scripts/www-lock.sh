@@ -5,6 +5,8 @@
 set -euo pipefail
 
 : "${BUCKET:?BUCKET 필요}" "${GITHUB_RUN_ID:?GITHUB_RUN_ID 필요}"
+# 재실행(Re-run)은 run id가 같으므로 시도 번호까지 붙여 실행 시도마다 다른 본문(=다른 ETag)을 쓴다
+LOCK_TOKEN="$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}"
 KEY="_deploys/lock"
 TRIES="${LOCK_TRIES:-156}"       # 156회 x 10초 = 26분 대기 (죽은 실행의 잠금이 STALE로 풀릴 때까지 기다려도 잡 제한 35분 안에 끝난다)
 WAIT="${LOCK_WAIT:-10}"
@@ -17,7 +19,7 @@ is_precondition() { grep -Eq 'PreconditionFailed|ConditionalRequestConflict|\(41
 # put-object 조건부 쓰기. 성공 0, 조건 실패 10, 그 밖의 오류는 메시지를 찍고 1
 put_lock() {
   local out
-  printf '%s' "$GITHUB_RUN_ID" > "$TMP/body"
+  printf '%s' "$LOCK_TOKEN" > "$TMP/body"
   if out="$(aws s3api put-object --bucket "$BUCKET" --key "$KEY" --body "$TMP/body" "$@" 2>&1)"; then
     return 0
   fi
@@ -34,7 +36,7 @@ acquire() {
   local i rc out etag lm age holder
   for i in $(seq 1 "$TRIES"); do
     rc=0; put_lock --if-none-match '*' || rc=$?
-    [ "$rc" -eq 0 ] && { echo "잠금 획득 (run $GITHUB_RUN_ID)"; return 0; }
+    [ "$rc" -eq 0 ] && { echo "잠금 획득 ($LOCK_TOKEN)"; return 0; }
     [ "$rc" -eq 10 ] || exit 1
 
     # 잠금이 이미 있다. 너무 오래됐으면 넘겨받는다
@@ -44,7 +46,7 @@ acquire() {
       # etag를 먼저 읽고 그 etag로 쓰므로, 그 사이에 잠금이 바뀌었으면 조건 실패로 끝난다
       if aws s3api get-object --bucket "$BUCKET" --key "$KEY" "$TMP/holder" > /dev/null 2>&1; then
         holder="$(cat "$TMP/holder")"
-        if [ "$holder" = "$GITHUB_RUN_ID" ]; then
+        if [ "${holder%-*}" = "$GITHUB_RUN_ID" ] && [ "$holder" != "$LOCK_TOKEN" ]; then
           rc=0; put_lock --if-match "$etag" || rc=$?
           [ "$rc" -eq 0 ] && { echo "잠금 획득 (같은 run의 이전 잠금 인수)"; return 0; }
           [ "$rc" -eq 10 ] || exit 1
@@ -74,7 +76,7 @@ release() {
     if grep -Eq '404|NoSuchKey' <<< "$out"; then echo "잠금 없음"; return 0; fi
     echo "::error::잠금 읽기 실패: $out"; exit 1
   fi
-  if [ "$(cat "$TMP/held")" = "$GITHUB_RUN_ID" ]; then
+  if [ "$(cat "$TMP/held")" = "$LOCK_TOKEN" ]; then
     aws s3api delete-object --bucket "$BUCKET" --key "$KEY" > /dev/null
     echo "잠금 해제"
   else

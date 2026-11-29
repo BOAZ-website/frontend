@@ -159,7 +159,8 @@ jobs:
           printf '%s\n' "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
 
           # 4. 해시 없는 파일 (public/ 복사본, index.html 제외). 위 검사로 기존 파일의 내용은 같다
-          aws s3 sync dist "s3://$BUCKET" --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
+          #    sync는 크기가 같고 루트 쪽이 더 새로우면 건너뛰므로(롤백이 복사한 파일) cp로 항상 덮어쓴다
+          aws s3 cp dist "s3://$BUCKET" --recursive --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
             --cache-control "no-cache"
 
           # 4-1. 이력 갱신: 이번에 없는 경로의 옛 sha256은 그대로 둔다 (index 교체 전에 쓴다. 이후 실패해도 이력은 실제 올라간 파일을 포함한다)
