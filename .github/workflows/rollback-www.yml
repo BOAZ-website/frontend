@@ -9,7 +9,7 @@ on:
         required: false
         type: string
 
-# 배포와 그룹을 나눈다. 같은 그룹이면 대기 중인 되돌리기가 이후 push 배포에 밀려 취소될 수 있다.
+# 배포와 그룹을 나눈다. 같은 그룹이면 대기 중인 되돌리기가 이후 push 배포로 대체될 수 있다.
 # 배포와 겹치지 않게 하는 것은 S3 잠금(scripts/www-lock.sh)이다
 concurrency:
   group: www-rollback
@@ -25,7 +25,7 @@ jobs:
     name: Restore previous deploy
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 20
+    timeout-minutes: 35   # 잠금 대기 최대 26분 + 복원. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
     permissions:
       id-token: write
       contents: read
@@ -77,12 +77,18 @@ jobs:
           if [ -n "$REC_BODY" ]; then
             from="$(sed -n 's/^from=//p' <<< "$REC_BODY")"; to="$(sed -n 's/^to=//p' <<< "$REC_BODY")"
             echo "이전 시도 기록 재사용: $from → $to"
+            # 재실행 보호: 아직 전환 전(live == from)이거나 이미 전환됨(live == to)일 때만 이어간다.
+            # 그 사이 다른 배포/롤백이 있었다면 옛 대상으로 덮어쓰면 안 된다
+            if [ "$LIVE" != "$from" ] && [ "$LIVE" != "$to" ]; then
+              echo "::error::이 롤백 이후 다른 전환이 있었음 (현재 live=${LIVE:-없음}, 기록 from=${from:-없음} to=$to). 새 롤백 실행으로 대상을 고르세요"; exit 1
+            fi
           else
             from="$LIVE"
             if [ -n "$INPUT_ID" ]; then
               to="$INPUT_ID"
             elif [ -n "$PENDING" ] && [ "$PENDING" != "$LIVE" ]; then
-              # 중단된 배포/되돌리기가 남아 있다. 마지막으로 완전히 전환된 live로 복원한다
+              # 중단된 배포/되돌리기가 남아 있다(pending이 있고 live와 다름). 마지막으로 완전히 전환된 live로 복원한다.
+              # (배포가 index 교체 후 live 기록 전에 멈췄다면 실제 서비스는 pending일 수 있지만, live가 검증된 완전한 상태다)
               to="$LIVE"
             else
               # 지금 버전이 처음 배포될 때 그 직전에 서비스 중이던 배포(prev.txt)로 되돌린다.

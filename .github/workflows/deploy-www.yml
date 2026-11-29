@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
 
-# 업로드 도중 취소되면 버킷이 섞인 채 남으므로 취소하지 않고 순서대로 실행한다.
-# rollback-www.yml과는 그룹이 달라 서로 밀어내지 않고, 둘 사이는 S3 잠금(scripts/www-lock.sh)으로 직렬화한다
+# 실행 중인 배포는 취소하지 않는다 (업로드 도중 취소되면 버킷이 섞인 채 남는다).
+# 같은 그룹에서 대기 중인 실행은 더 새로운 실행이 오면 대체된다 (최신 main만 배포하면 되므로 의도한 동작).
+# rollback-www.yml과는 그룹이 달라 서로 대체하지 않고, 둘 사이는 S3 잠금(scripts/www-lock.sh)으로 직렬화한다
 concurrency:
   group: deploy-www
   cancel-in-progress: false
@@ -20,7 +21,7 @@ jobs:
     name: Build & Deploy to S3
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 20
+    timeout-minutes: 35   # 잠금 대기 최대 26분 + 배포. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
     permissions:
       id-token: write
       contents: read
@@ -65,16 +66,21 @@ jobs:
         run: scripts/www-lock.sh acquire
 
       # 상태 기록: _deploys/live.txt = 실제로 전부 전환이 끝난 배포, _deploys/pending.txt = 전환 중인 배포 (끝나면 지움).
-      # 올리는 순서: 덮어쓰기 검사 → 해시 파일 → 배포본 기록 → pending → 해시 없는 공개 파일 → index.html → 무효화 → live → pending 삭제.
-      # live.txt는 index.html까지 바뀐 뒤에만 쓰므로, 도중에 멈춰도 live는 실제 서비스 버전이고 pending이 남아 중단을 알려 준다.
+      # 올리는 순서: 덮어쓰기 검사 → 해시 파일 → 배포본 기록 → pending → 해시 없는 공개 파일 → public-sums → index.html → 무효화 → live → pending 삭제.
+      # live.txt는 index.html까지 바뀐 뒤에만 쓰므로, 도중에 멈춰도 live는 대체로 실제 서비스 버전이고 pending이 남아 중단을 알려 준다.
+      # 단 index.html 교체 직후 live 기록 전에 멈추면 실제로는 pending 버전이 서비스 중일 수 있다.
+      #   그래서 새 배포는 pending이 남아 있으면 경고하고, 새 배포의 prev.txt(되돌리기 기본 대상)를 live가 아니라 pending으로 둔다.
+      #   롤백 기본 대상은 반대로 live다 (pending != live면 live로 복원, rollback-www.yml 참고).
       # 해시 없는 파일(landing.html, assets/images/*)은 URL이 같아 이름이 같은 파일의 내용을 바꾸면 열려 있던 페이지가 새 파일을 받는다.
-      # 그래서 live 사본과 내용이 다르면 막는다 (새 이름으로 추가하고 참조를 바꿀 것).
+      # 그래서 지금까지 배포한 적 있는 모든 해시 없는 파일의 sha256 이력(_deploys/public-sums.txt)과 내용이 다르면 막는다
+      # (새 이름으로 추가하고 참조를 바꿀 것). 이력이 없으면 live 사본에서 만들고, live도 없으면 ALLOW_PUBLIC_OVERWRITE 또는 BOOTSTRAP_PUBLIC_SUMS=true가 있어야 진행한다.
       # 옛 해시 파일은 바로 지우지 않는다. 배포 전에 페이지를 연 사용자가 옛 JS를 계속 받을 수 있게 한다.
       - name: Upload to S3
         env:
           BUCKET: ${{ secrets.S3_BUCKET_WWW }}
           CF_DIST_ID: ${{ secrets.CF_DIST_ID_WWW }}
           ALLOW_PUBLIC_OVERWRITE: ${{ vars.ALLOW_PUBLIC_OVERWRITE }}
+          BOOTSTRAP_PUBLIC_SUMS: ${{ vars.BOOTSTRAP_PUBLIC_SUMS }}
         run: |
           set -euo pipefail
           test -f dist/index.html
@@ -90,37 +96,49 @@ jobs:
           LIVE_ID="$(read_key live.txt)"
           # 이 방식 도입 전 기록(current.txt)은 live.txt가 없을 때만 읽는다
           [ -n "$LIVE_ID" ] || LIVE_ID="$(read_key current.txt)"
+          # 미완료 전환: pending이 있으면 index.html이 이미 pending 것일 수 있다. 서비스된 적 있는 후보로 보고 prev로 삼는다
+          PENDING_ID="$(read_key pending.txt)"
+          PREV_ID="${PENDING_ID:-$LIVE_ID}"
+          if [ -n "$PENDING_ID" ]; then
+            echo "::warning::미완료 전환이 남아 있습니다 (pending=$PENDING_ID, live=${LIVE_ID:-없음}). 서비스 중이었을 수 있어 새 배포의 직전 배포(prev)를 $PENDING_ID 로 기록합니다"
+          fi
           echo "DEPLOY_ID=$DEPLOY_ID" >> "$GITHUB_ENV"
           echo "LIVE_ID=$LIVE_ID" >> "$GITHUB_ENV"
-          echo "지금 서비스 중: ${LIVE_ID:-없음} → 새 배포: $DEPLOY_ID"
+          echo "PREV_ID=$PREV_ID" >> "$GITHUB_ENV"
+          echo "지금 서비스 중: ${LIVE_ID:-없음} → 새 배포: $DEPLOY_ID (prev: ${PREV_ID:-없음})"
 
           # 해시 없는 파일 목록: index.html과 dist/assets 바로 아래 해시 파일을 뺀 전부
           (cd dist && find . -type f | sed 's|^\./||' | { grep -Ev '^(index\.html|assets/[^/]+)$' || true; } | sort) > nonhashed.txt
 
-          # 해시 없는 파일 덮어쓰기 검사 (live 사본의 ETag와 비교. 멀티파트 ETag(-)는 비교할 수 없어 실패로 본다)
-          if [ -z "$LIVE_ID" ]; then
-            echo "::notice::첫 배포라 해시 없는 파일 검사를 건너뜁니다"
-          else
-            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$LIVE_ID/" \
-              --query 'Contents[].[Key,ETag]' --output text > live-etags.txt
-            [ "$(cat live-etags.txt)" != "None" ] || : > live-etags.txt
-            changed=0
+          # 해시 없는 파일 덮어쓰기 검사: 지금까지 올린 모든 해시 없는 파일의 sha256 이력과 비교한다 (ETag/md5는 SSE-KMS·멀티파트에서 틀리므로 쓰지 않는다)
+          (cd dist && while read -r name; do sha256sum "$name"; done < ../nonhashed.txt) > local-sums.txt
+          read_key public-sums.txt > public-sums.txt
+          if [ ! -s public-sums.txt ] && [ -n "$LIVE_ID" ]; then
+            echo "public-sums.txt가 없어 live($LIVE_ID) 사본에서 만듭니다"
+            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$LIVE_ID/" --query 'Contents[].Key' --output text \
+              | tr '\t' '\n' | sed "s|^_deploys/$LIVE_ID/||" | { grep -Ev '^(index\.html|manifest\.txt|prev\.txt|None)$' || true; } | sed '/^$/d' | sort > live-files.txt
             while read -r name; do
-              etag="$(awk -F'\t' -v k="_deploys/$LIVE_ID/$name" '$1 == k { gsub(/"/, "", $2); print $2 }' live-etags.txt)"
-              [ -n "$etag" ] || continue   # live에 없던 새 파일
-              case "$etag" in
-                *-*) echo "::error::$name 의 ETag($etag)로 내용을 비교할 수 없습니다"; changed=1; continue ;;
-              esac
-              if [ "$(md5sum "dist/$name" | cut -d' ' -f1)" != "$etag" ]; then
-                if [ "$ALLOW_PUBLIC_OVERWRITE" = "true" ]; then
-                  echo "::warning::해시 없는 파일 $name 의 내용이 바뀜 (ALLOW_PUBLIC_OVERWRITE=true라 계속)"
-                else
-                  echo "::error::해시 없는 파일 $name 의 내용이 바뀜. 새 이름으로 추가하고 참조를 바꾸세요"; changed=1
-                fi
-              fi
-            done < nonhashed.txt
-            [ "$changed" -eq 0 ] || exit 1
+              h="$(aws s3 cp "s3://$BUCKET/_deploys/$LIVE_ID/$name" - | sha256sum | cut -d' ' -f1)"
+              printf '%s  %s\n' "$h" "$name"
+            done < live-files.txt > public-sums.txt
           fi
+          if [ ! -s public-sums.txt ] && [ -s local-sums.txt ]; then
+            if [ "${ALLOW_PUBLIC_OVERWRITE:-}" = "true" ] || [ "${BOOTSTRAP_PUBLIC_SUMS:-}" = "true" ]; then
+              echo "::warning::해시 없는 파일의 이력이 없어 기존 루트 파일을 검증할 수 없습니다 (ALLOW_PUBLIC_OVERWRITE/BOOTSTRAP_PUBLIC_SUMS=true라 계속)"
+            else
+              echo "::error::해시 없는 파일의 이력(public-sums.txt)도 live 사본도 없어 덮어쓰기를 검증할 수 없습니다. 기준선 배포라면 vars.BOOTSTRAP_PUBLIC_SUMS=true로 한 번 실행하세요"; exit 1
+            fi
+          fi
+          changed=0
+          awk 'NR==FNR { old[substr($0, 67)] = substr($0, 1, 64); next } { p = substr($0, 67); if ((p in old) && old[p] != substr($0, 1, 64)) print p }' public-sums.txt local-sums.txt > changed-files.txt
+          while read -r name; do
+            if [ "${ALLOW_PUBLIC_OVERWRITE:-}" = "true" ]; then
+              echo "::warning::해시 없는 파일 $name 의 내용이 바뀜 (ALLOW_PUBLIC_OVERWRITE=true라 계속)"
+            else
+              echo "::error::해시 없는 파일 $name 의 내용이 바뀜. 새 이름으로 추가하고 참조를 바꾸세요"; changed=1
+            fi
+          done < changed-files.txt
+          [ "$changed" -eq 0 ] || exit 1
 
           # index.html에 배포 ID를 넣는다 (실제 서비스 버전을 브라우저에서 확인하는 용도)
           sed -i "s|</head>|<meta name=\"boaz-deploy\" content=\"$DEPLOY_ID\"></head>|" dist/index.html
@@ -134,7 +152,7 @@ jobs:
           #    manifest.txt를 마지막에 올려 기록이 끝났다는 표시로 쓴다
           aws s3 sync dist "s3://$BUCKET/_deploys/$DEPLOY_ID" --exclude "assets/*" --include "assets/images/*" \
             --cache-control "no-cache"
-          printf '%s\n' "$LIVE_ID" | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/prev.txt"
+          printf '%s\n' "$PREV_ID" | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/prev.txt"
           (cd dist && find assets -maxdepth 1 -type f | sort) | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/manifest.txt"
 
           # 3. 전환 시작 표시
@@ -143,6 +161,10 @@ jobs:
           # 4. 해시 없는 파일 (public/ 복사본, index.html 제외). 위 검사로 기존 파일의 내용은 같다
           aws s3 sync dist "s3://$BUCKET" --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
             --cache-control "no-cache"
+
+          # 4-1. 이력 갱신: 이번에 없는 경로의 옛 sha256은 그대로 둔다 (index 교체 전에 쓴다. 이후 실패해도 이력은 실제 올라간 파일을 포함한다)
+          cat public-sums.txt local-sums.txt | awk '{ m[substr($0, 67)] = $0 } END { for (p in m) print m[p] }' | sort -k2 > merged-sums.txt
+          aws s3 cp merged-sums.txt "s3://$BUCKET/_deploys/public-sums.txt"
 
           # 5. 진입점 교체
           aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
@@ -179,7 +201,7 @@ jobs:
           PENDING_ID="$(aws s3 cp "s3://$BUCKET/_deploys/pending.txt" - 2> pend-err.txt)" || {
             grep -Eq '404|NoSuchKey' pend-err.txt || { cat pend-err.txt; exit 1; }; PENDING_ID=""; }
           cutoff="$(date -u -d "-$KEEP_DAYS days" +%Y%m%dT%H%M%SZ)"
-          { tail -n "$KEEP_COUNT" ids.txt; awk -v c="$cutoff" '$0 >= c' ids.txt; echo "$DEPLOY_ID"; echo "$LIVE_ID"; echo "$PENDING_ID"; } \
+          { tail -n "$KEEP_COUNT" ids.txt; awk -v c="$cutoff" '$0 >= c' ids.txt; echo "$DEPLOY_ID"; echo "$LIVE_ID"; echo "$PREV_ID"; echo "$PENDING_ID"; } \
             | sort -u | comm -12 - ids.txt > keep.txt
           comm -23 ids.txt keep.txt > expire.txt
           if [ ! -s expire.txt ]; then echo "지울 배포 없음"; exit 0; fi
