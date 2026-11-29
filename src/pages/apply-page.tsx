@@ -259,7 +259,13 @@ const ApplyPage = () => {
     enabled: isRestoredOrEmpty && currentStep > 0,
   });
 
-  const { handleClickSaveDraft, isPutDraftPending, isSaveSuccess } = usePutDraft({
+  const {
+    handleClickSaveDraft,
+    isPutDraftPending,
+    isSaveSuccess,
+    pauseAndWaitForDraft,
+    resumeDraft,
+  } = usePutDraft({
     recruitmentId,
     draft: draftPayload,
     enabled: isRestoredOrEmpty && currentStep > 0,
@@ -299,22 +305,48 @@ const ApplyPage = () => {
     handleNext();
   };
 
-  const handleSubmit = () => {
+  const isSubmittingRef = useRef(false);
+
+  const handleSubmit = async () => {
+    if (isSubmittingRef.current || submitMutation.isPending) {
+      return;
+    }
     const confirmed = window.confirm('제출하면 중복 제출이 불가합니다. 제출하시겠습니까?');
     if (!confirmed) {
       return;
     }
-    const personalPayload = personalInfo.toApiPayload();
-    submitMutation.mutate({
-      ...personalPayload,
-      answers: buildAnswers(),
-    } as ApplicationRequest);
+    isSubmittingRef.current = true;
+    // 자동 임시저장과 제출이 겹치면 늦게 끝난 임시저장이 제출한 답변을 덮어쓸 수 있어, 저장을 멈추고 끝나기를 기다린 뒤 제출함
+    const release = () => {
+      isSubmittingRef.current = false;
+      resumeDraft();
+    };
+    try {
+      // 확인을 누른 시점의 답변을 제출함. 기다리는 동안 화면에서 고친 내용이 섞이지 않게 먼저 만듦
+      const payload = {
+        ...personalInfo.toApiPayload(),
+        answers: buildAnswers(),
+      } as ApplicationRequest;
+      const draftSettled = await pauseAndWaitForDraft();
+      if (!draftSettled) {
+        release();
+        alert('임시저장 응답이 늦어 제출하지 않았습니다. 잠시 후 다시 제출해 주세요.');
+        return;
+      }
+      submitMutation.mutate(payload, { onError: release });
+    } catch (error) {
+      // 제출 요청을 만들기 전에 예외가 나면 제출 잠금과 자동 저장 정지를 풀어 다시 시도할 수 있게 함
+      release();
+      throw error;
+    }
   };
 
   const trackSectionProps = {
     answers,
     onAnswerChange: setAnswer,
     onPrev: handlePrev,
+    track: track ?? undefined,
+    term: status?.term,
   };
 
   // 모집 기간이 아닐 때 접근 못하도록
@@ -369,6 +401,7 @@ const ApplyPage = () => {
             interviewDescription={
               (interviewQuestion as unknown as { description?: string })?.description
             }
+            term={status?.term}
           />
         )}
         {currentStep === 2 && (
@@ -380,6 +413,7 @@ const ApplyPage = () => {
             onNext={handleNext}
             supportsTable
             track={track ?? undefined}
+            term={status?.term}
           />
         )}
         {currentStep === 3 && (
@@ -396,9 +430,10 @@ const ApplyPage = () => {
             answers={answers}
             onAnswerChange={setAnswer}
             onPrev={handlePrev}
-            onNext={handleSubmit}
+            onNext={() => void handleSubmit()}
             nextLabel="제출하기"
             track={track ?? undefined}
+            term={status?.term}
           />
         )}
       </section>
