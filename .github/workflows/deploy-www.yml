@@ -4,32 +4,41 @@ on:
   push:
     branches: [main]
 
+# 실행 중인 배포는 취소하지 않는다 (업로드 도중 취소되면 버킷이 섞인 채 남는다).
+# 같은 그룹에서 대기 중인 실행은 더 새로운 실행이 오면 대체된다 (최신 main만 배포하면 되므로 의도한 동작).
+# rollback-www.yml과는 그룹이 달라 서로 대체하지 않고, 둘 사이는 S3 잠금(scripts/www-lock.sh)으로 직렬화한다
 concurrency:
   group: deploy-www
-  cancel-in-progress: true
+  cancel-in-progress: false
+
+# shell을 지정하지 않으면 bash -e만 켜지고 pipefail이 없어, 파이프 중간(aws s3 ls 등)의 실패가 숨겨진다
+defaults:
+  run:
+    shell: bash
 
 jobs:
   deploy:
     name: Build & Deploy to S3
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 35   # 잠금 대기 최대 26분 + 배포. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
     permissions:
       id-token: write
       contents: read
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 10.18.2
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: 'pnpm'
@@ -45,19 +54,172 @@ jobs:
           # TODO: 배포 주소 변경
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ap-northeast-2
 
-      - name: Sync to S3
-        run: |
-          test -d dist
-          test -f dist/index.html
-          aws s3 sync dist/ s3://${{ secrets.S3_BUCKET_WWW }} --delete
+      # 배포·되돌리기 직렬화 (잠금은 서로 다른 concurrency 그룹 사이에서도 유효하다)
+      - name: Acquire deploy lock
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
+        run: scripts/www-lock.sh acquire
 
-      - name: Invalidate CloudFront cache
+      # 상태 기록: _deploys/live.txt = 실제로 전부 전환이 끝난 배포, _deploys/pending.txt = 전환 중인 배포 (끝나면 지움).
+      # 올리는 순서: 덮어쓰기 검사 → 해시 파일 → 배포본 기록 → pending → 해시 없는 공개 파일 → public-sums → index.html → 무효화 → live → pending 삭제.
+      # live.txt는 index.html까지 바뀐 뒤에만 쓰므로, 도중에 멈춰도 live는 대체로 실제 서비스 버전이고 pending이 남아 중단을 알려 준다.
+      # 단 index.html 교체 직후 live 기록 전에 멈추면 실제로는 pending 버전이 서비스 중일 수 있다.
+      #   그래서 새 배포는 pending이 남아 있으면 경고하고, 새 배포의 prev.txt(되돌리기 기본 대상)를 live가 아니라 pending으로 둔다.
+      #   롤백 기본 대상은 반대로 live다 (pending != live면 live로 복원, rollback-www.yml 참고).
+      # 해시 없는 파일(landing.html, assets/images/*)은 URL이 같아 이름이 같은 파일의 내용을 바꾸면 열려 있던 페이지가 새 파일을 받는다.
+      # 그래서 지금까지 배포한 적 있는 모든 해시 없는 파일의 sha256 이력(_deploys/public-sums.txt)과 내용이 다르면 막는다
+      # (새 이름으로 추가하고 참조를 바꿀 것). 이력이 없으면 live 사본에서 만들고, live도 없으면 ALLOW_PUBLIC_OVERWRITE 또는 BOOTSTRAP_PUBLIC_SUMS=true가 있어야 진행한다.
+      # 옛 해시 파일은 바로 지우지 않는다. 배포 전에 페이지를 연 사용자가 옛 JS를 계속 받을 수 있게 한다.
+      - name: Upload to S3
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
+          CF_DIST_ID: ${{ secrets.CF_DIST_ID_WWW }}
+          ALLOW_PUBLIC_OVERWRITE: ${{ vars.ALLOW_PUBLIC_OVERWRITE }}
+          BOOTSTRAP_PUBLIC_SUMS: ${{ vars.BOOTSTRAP_PUBLIC_SUMS }}
         run: |
-          aws cloudfront create-invalidation \
-            --distribution-id ${{ secrets.CF_DIST_ID_WWW }} \
-            --paths "/*"
+          set -euo pipefail
+          test -f dist/index.html
+          DEPLOY_ID="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::7}"
+
+          # 키 내용을 읽는다. 없으면(404) 빈 값, 그 밖의 읽기 오류면 아무것도 올리기 전에 멈춘다
+          read_key() {
+            local out
+            if out="$(aws s3 cp "s3://$BUCKET/_deploys/$1" - 2> read-err.txt)"; then printf '%s' "$out"
+            elif grep -Eq '404|NoSuchKey' read-err.txt; then return 0
+            else echo "::error::_deploys/$1 를 읽지 못해 배포를 멈춥니다: $(cat read-err.txt)" >&2; return 1; fi
+          }
+          LIVE_ID="$(read_key live.txt)"
+          # 이 방식 도입 전 기록(current.txt)은 live.txt가 없을 때만 읽는다
+          [ -n "$LIVE_ID" ] || LIVE_ID="$(read_key current.txt)"
+          # 미완료 전환: pending이 있으면 index.html이 이미 pending 것일 수 있다. 서비스된 적 있는 후보로 보고 prev로 삼는다
+          PENDING_ID="$(read_key pending.txt)"
+          PREV_ID="${PENDING_ID:-$LIVE_ID}"
+          if [ -n "$PENDING_ID" ]; then
+            echo "::warning::미완료 전환이 남아 있습니다 (pending=$PENDING_ID, live=${LIVE_ID:-없음}). 서비스 중이었을 수 있어 새 배포의 직전 배포(prev)를 $PENDING_ID 로 기록합니다"
+          fi
+          echo "DEPLOY_ID=$DEPLOY_ID" >> "$GITHUB_ENV"
+          echo "LIVE_ID=$LIVE_ID" >> "$GITHUB_ENV"
+          echo "PREV_ID=$PREV_ID" >> "$GITHUB_ENV"
+          echo "지금 서비스 중: ${LIVE_ID:-없음} → 새 배포: $DEPLOY_ID (prev: ${PREV_ID:-없음})"
+
+          # 해시 없는 파일 목록: index.html과 dist/assets 바로 아래 해시 파일을 뺀 전부
+          (cd dist && find . -type f | sed 's|^\./||' | { grep -Ev '^(index\.html|assets/[^/]+)$' || true; } | sort) > nonhashed.txt
+
+          # 해시 없는 파일 덮어쓰기 검사: 지금까지 올린 모든 해시 없는 파일의 sha256 이력과 비교한다 (ETag/md5는 SSE-KMS·멀티파트에서 틀리므로 쓰지 않는다)
+          (cd dist && while read -r name; do sha256sum "$name"; done < ../nonhashed.txt) > local-sums.txt
+          read_key public-sums.txt > public-sums.txt
+          if [ ! -s public-sums.txt ] && [ -n "$LIVE_ID" ]; then
+            echo "public-sums.txt가 없어 live($LIVE_ID) 사본에서 만듭니다"
+            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$LIVE_ID/" --query 'Contents[].Key' --output text \
+              | tr '\t' '\n' | sed "s|^_deploys/$LIVE_ID/||" | { grep -Ev '^(index\.html|manifest\.txt|prev\.txt|None)$' || true; } | sed '/^$/d' | sort > live-files.txt
+            while read -r name; do
+              h="$(aws s3 cp "s3://$BUCKET/_deploys/$LIVE_ID/$name" - | sha256sum | cut -d' ' -f1)"
+              printf '%s  %s\n' "$h" "$name"
+            done < live-files.txt > public-sums.txt
+          fi
+          if [ ! -s public-sums.txt ] && [ -s local-sums.txt ]; then
+            if [ "${ALLOW_PUBLIC_OVERWRITE:-}" = "true" ] || [ "${BOOTSTRAP_PUBLIC_SUMS:-}" = "true" ]; then
+              echo "::warning::해시 없는 파일의 이력이 없어 기존 루트 파일을 검증할 수 없습니다 (ALLOW_PUBLIC_OVERWRITE/BOOTSTRAP_PUBLIC_SUMS=true라 계속)"
+            else
+              echo "::error::해시 없는 파일의 이력(public-sums.txt)도 live 사본도 없어 덮어쓰기를 검증할 수 없습니다. 기준선 배포라면 vars.BOOTSTRAP_PUBLIC_SUMS=true로 한 번 실행하세요"; exit 1
+            fi
+          fi
+          changed=0
+          awk 'NR==FNR { old[substr($0, 67)] = substr($0, 1, 64); next } { p = substr($0, 67); if ((p in old) && old[p] != substr($0, 1, 64)) print p }' public-sums.txt local-sums.txt > changed-files.txt
+          while read -r name; do
+            if [ "${ALLOW_PUBLIC_OVERWRITE:-}" = "true" ]; then
+              echo "::warning::해시 없는 파일 $name 의 내용이 바뀜 (ALLOW_PUBLIC_OVERWRITE=true라 계속)"
+            else
+              echo "::error::해시 없는 파일 $name 의 내용이 바뀜. 새 이름으로 추가하고 참조를 바꾸세요"; changed=1
+            fi
+          done < changed-files.txt
+          [ "$changed" -eq 0 ] || exit 1
+
+          # index.html에 배포 ID를 넣는다 (실제 서비스 버전을 브라우저에서 확인하는 용도)
+          sed -i "s|</head>|<meta name=\"boaz-deploy\" content=\"$DEPLOY_ID\"></head>|" dist/index.html
+          grep -q "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" dist/index.html
+
+          # 1. 해시 파일 (dist/assets 바로 아래): 이름이 매번 바뀌므로 오래 캐시한다
+          aws s3 sync dist/assets "s3://$BUCKET/assets" --exclude "images/*" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          # 2. 배포본 기록: 해시 없는 파일 사본 + index.html, 직전 서비스 배포(prev.txt, 되돌리기 기본 대상), 해시 파일 목록.
+          #    manifest.txt를 마지막에 올려 기록이 끝났다는 표시로 쓴다
+          aws s3 sync dist "s3://$BUCKET/_deploys/$DEPLOY_ID" --exclude "assets/*" --include "assets/images/*" \
+            --cache-control "no-cache"
+          printf '%s\n' "$PREV_ID" | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/prev.txt"
+          (cd dist && find assets -maxdepth 1 -type f | sort) | aws s3 cp - "s3://$BUCKET/_deploys/$DEPLOY_ID/manifest.txt"
+
+          # 3. 전환 시작 표시
+          printf '%s\n' "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
+
+          # 4. 해시 없는 파일 (public/ 복사본, index.html 제외). 위 검사로 기존 파일의 내용은 같다
+          #    sync는 크기가 같고 루트 쪽이 더 새로우면 건너뛰므로(롤백이 복사한 파일) cp로 항상 덮어쓴다
+          aws s3 cp dist "s3://$BUCKET" --recursive --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
+            --cache-control "no-cache"
+
+          # 4-1. 이력 갱신: 이번에 없는 경로의 옛 sha256은 그대로 둔다 (index 교체 전에 쓴다. 이후 실패해도 이력은 실제 올라간 파일을 포함한다)
+          cat public-sums.txt local-sums.txt | awk '{ m[substr($0, 67)] = $0 } END { for (p in m) print m[p] }' | sort -k2 > merged-sums.txt
+          aws s3 cp merged-sums.txt "s3://$BUCKET/_deploys/public-sums.txt"
+
+          # 5. 진입점 교체
+          aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+
+          # 6. 캐시 무효화 후 전환 완료 기록
+          aws cloudfront create-invalidation --distribution-id "$CF_DIST_ID" --paths "/*"
+          printf '%s\n' "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/live.txt"
+          aws s3 rm "s3://$BUCKET/_deploys/pending.txt"
+
+      # 최근 KEEP_COUNT개, KEEP_DAYS일 안의 배포, 지금 배포(live)·그 직전(prev)·진행 중(pending)이 쓰는 해시 파일은 남긴다.
+      # 배포는 이미 끝났으므로 실패해도 배포는 실패시키지 않고 경고로 남긴다 (파일이 남는 쪽으로 멈춤).
+      # shortcut: 해시 없는 파일(public/)은 지우지 않는다. public/에서 파일을 지우면 버킷에서 직접 지운다.
+      - name: Remove old hashed files
+        continue-on-error: true
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
+          KEEP_COUNT: 3
+          KEEP_DAYS: 7
+        run: |
+          set -euo pipefail
+          trap 'echo "::warning::오래된 배포 정리 실패 (배포는 완료, 줄 $LINENO). 다음 배포에서 다시 정리됩니다"' ERR
+          ID_PATTERN='^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7}$'
+          # manifest.txt가 있는 폴더만 끝난 배포로 본다 (manifest를 올리기 전에 멈춘 폴더는 건드리지 않는다)
+          aws s3 ls "s3://$BUCKET/_deploys/" --recursive | awk '{ print $4 }' \
+            | sed -n 's|^_deploys/\([^/]*\)/manifest\.txt$|\1|p' \
+            | { grep -E "$ID_PATTERN" || true; } | sort > ids.txt
+          # 방금 끝난 배포가 목록에 없으면 목록을 제대로 못 읽은 것이므로 지우지 않는다
+          grep -qx "$DEPLOY_ID" ids.txt || { echo "배포 목록에 $DEPLOY_ID 가 없어 정리를 건너뜁니다"; exit 1; }
+          # 직전 서비스 배포를 못 읽었는데 첫 배포가 아니면(다른 기록이 있으면) 직전 배포 파일을 지킬 수 없으므로 지우지 않는다
+          if [ -z "$LIVE_ID" ] && grep -vqx "$DEPLOY_ID" ids.txt; then
+            echo "직전 배포 ID(live.txt)를 읽지 못해 정리를 건너뜁니다"; exit 1
+          fi
+          # 진행 중인 배포(pending)도 남긴다 (잠금 덕에 보통 없지만, 중단된 기록이 남아 있을 수 있다)
+          PENDING_ID="$(aws s3 cp "s3://$BUCKET/_deploys/pending.txt" - 2> pend-err.txt)" || {
+            grep -Eq '404|NoSuchKey' pend-err.txt || { cat pend-err.txt; exit 1; }; PENDING_ID=""; }
+          cutoff="$(date -u -d "-$KEEP_DAYS days" +%Y%m%dT%H%M%SZ)"
+          { tail -n "$KEEP_COUNT" ids.txt; awk -v c="$cutoff" '$0 >= c' ids.txt; echo "$DEPLOY_ID"; echo "$LIVE_ID"; echo "$PREV_ID"; echo "$PENDING_ID"; } \
+            | sort -u | comm -12 - ids.txt > keep.txt
+          comm -23 ids.txt keep.txt > expire.txt
+          if [ ! -s expire.txt ]; then echo "지울 배포 없음"; exit 0; fi
+
+          # manifest를 하나라도 못 읽으면 set -e로 멈춰 아무것도 지우지 않는다
+          : > keep-files.txt; : > expire-files.txt
+          while read -r id; do aws s3 cp "s3://$BUCKET/_deploys/$id/manifest.txt" - >> keep-files.txt; done < keep.txt
+          while read -r id; do aws s3 cp "s3://$BUCKET/_deploys/$id/manifest.txt" - >> expire-files.txt; done < expire.txt
+          comm -23 <(sort -u expire-files.txt) <(sort -u keep-files.txt) \
+            | { grep -E '^assets/[^/]+$' || true; } > delete.txt
+
+          echo "만료 배포: $(wc -l < expire.txt)개, 지울 파일: $(wc -l < delete.txt)개"
+          while read -r key; do aws s3 rm "s3://$BUCKET/$key"; done < delete.txt
+          while read -r id; do aws s3 rm --recursive "s3://$BUCKET/_deploys/$id/"; done < expire.txt
+
+      - name: Release deploy lock
+        if: always()
+        env:
+          BUCKET: ${{ secrets.S3_BUCKET_WWW }}
+        run: scripts/www-lock.sh release
