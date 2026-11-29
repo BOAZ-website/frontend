@@ -17,6 +17,8 @@ if (fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0) {
 
 const RELOAD_BODY = `// 예전 index.html을 캐시한 브라우저가 지워진 파일을 부를 때 한 번 새로고침해 새 index.html을 받게 한다 (#234)
 (() => {
+  // 한 화면에서 새로고침 파일 여러 개가 실행될 때, 이미 새로고침을 예약했으면 안내를 띄우지 않고 끝낸다
+  if (window.__staleBuildReloading) return;
   // 캐시는 주소마다 따로 있으므로 새로고침 기록도 주소마다 둔다
   const key = 'stale-build-reload:' + location.pathname;
   let canReload = false;
@@ -27,6 +29,7 @@ const RELOAD_BODY = `// 예전 index.html을 캐시한 브라우저가 지워진
     canReload = false; // 기록을 못 남기면 반복을 막을 수 없으므로 자동 새로고침하지 않는다
   }
   if (canReload) {
+    window.__staleBuildReloading = true;
     location.reload();
     return;
   }
@@ -55,18 +58,20 @@ export default function StaleBuild() {
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
 function exportNames(source, file) {
-  // Vite(Rollup) 출력의 마지막 export{a as B,c as d} 목록에서 바깥 이름만 뽑는다
-  const blocks = [...source.matchAll(/export\s*\{([^}]*)\}/g)];
-  if (blocks.length === 0) return [];
-  const names = blocks
-    .at(-1)[1]
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => (part.includes(' as ') ? part.split(' as ')[1].trim() : part));
+  // 이름을 알 수 없는 형태는 빠뜨리면 그 파일을 import하는 쪽이 연결 단계에서 실패하므로 멈춘다
+  if (/export\s*\*/.test(source)) throw new Error(`${file}: export * 형태는 처리할 수 없습니다`);
+  if (/export\s+(const|let|var|function|class|async)\b/.test(source))
+    throw new Error(`${file}: 선언형 export는 처리할 수 없습니다`);
+  // Vite(Rollup) 출력의 모든 export{a as B,c as d}(from 포함) 목록에서 바깥 이름을 모은다
+  const names = [...source.matchAll(/export\s*\{([^}]*)\}/g)].flatMap((block) =>
+    block[1]
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => (part.includes(' as ') ? part.split(' as ')[1].trim() : part))
+  );
   for (const name of names) {
-    if (name !== 'default' && !IDENT.test(name))
-      throw new Error(`${file}: 처리할 수 없는 export 이름 ${name}`);
+    if (!IDENT.test(name)) throw new Error(`${file}: 처리할 수 없는 export 이름 ${name}`);
   }
   return [...new Set(names.filter((name) => name !== 'default'))];
 }
@@ -93,8 +98,9 @@ for (const file of list) {
   if (!fs.existsSync(original))
     throw new Error(`예전 빌드에 없는 파일: ${file} (빌드가 맞는지 확인)`);
   const names = exportNames(fs.readFileSync(original, 'utf8'), file);
+  // 지역 이름 하나를 별칭으로 내보내 StaleBuild 등과 이름이 겹치지 않게 한다
   const extra = names.length
-    ? `export const ${names.map((n) => `${n} = void 0`).join(', ')};\n`
+    ? `const __staleBuildValue = void 0;\nexport { ${names.map((n) => `__staleBuildValue as ${n}`).join(', ')} };\n`
     : '';
   fs.writeFileSync(out, RELOAD_BODY + extra);
   js++;
