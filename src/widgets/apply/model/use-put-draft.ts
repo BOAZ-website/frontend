@@ -5,6 +5,7 @@ import { saveDraftApi } from '@/shared/api/recruitment';
 import type { DraftRequest } from '@/shared/api/types';
 
 const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
+const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
 
 interface UsePutDraftParams {
   recruitmentId: number;
@@ -25,6 +26,9 @@ export const usePutDraft = ({
   const lastSavedRef = useRef<string | null>(null);
   const [isSaveSuccess, setIsSaveSuccess] = useState(false);
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 제출 중에는 자동 저장을 멈춤. 늦게 끝난 임시저장이 제출한 답변을 덮어쓰지 않게 함
+  const pausedRef = useRef(false);
+  const inflightRef = useRef<Promise<unknown> | null>(null);
 
   // 항상 최신 draft를 참조하도록 업데이트
   useEffect(() => {
@@ -39,7 +43,7 @@ export const usePutDraft = ({
     };
   }, []);
 
-  const { mutate: putDraft, isPending: isPutDraftPending } = useMutation({
+  const { mutateAsync: putDraft, isPending: isPutDraftPending } = useMutation({
     mutationFn: (data: DraftRequest) => saveDraftApi(recruitmentId, data),
     onSuccess: (_, data) => {
       lastSavedRef.current = JSON.stringify(data);
@@ -57,10 +61,22 @@ export const usePutDraft = ({
 
   const putDraftIfChanged = useCallback(
     (data: DraftRequest) => {
-      if (lastSavedRef.current === JSON.stringify(data)) {
+      // 진행 중인 저장이 있으면 보내지 않음. 동시에 두 요청이 나가면 제출이 먼저 나간 요청을 기다리지 못함(다음 주기에 다시 저장)
+      if (
+        pausedRef.current ||
+        inflightRef.current ||
+        lastSavedRef.current === JSON.stringify(data)
+      ) {
         return;
       }
-      putDraft(data);
+      const request: Promise<unknown> = putDraft(data)
+        .catch(() => undefined)
+        .finally(() => {
+          if (inflightRef.current === request) {
+            inflightRef.current = null;
+          }
+        });
+      inflightRef.current = request;
     },
     [putDraft]
   );
@@ -77,6 +93,9 @@ export const usePutDraft = ({
 
     // 페이지 이탈 시 즉시 flush
     const handleBeforeUnload = () => {
+      if (pausedRef.current) {
+        return;
+      }
       const url = `/api/v1/recruitment/${recruitmentId}/applications/draft`;
       const blob = new Blob([JSON.stringify(draftRef.current)], {
         type: 'application/json',
@@ -97,5 +116,32 @@ export const usePutDraft = ({
     putDraftIfChanged(draft);
   };
 
-  return { handleClickSaveDraft, isPutDraftPending, isSaveSuccess };
+  // 제출 직전에 호출: 자동 저장을 멈추고 진행 중인 임시저장이 끝날 때까지 기다림
+  // 응답이 오지 않는 임시저장에 제출이 묶이지 않게 기다리는 시간에 상한을 둠. 상한을 넘기면 false를 반환하고 제출하지 않음(늦게 끝난 저장이 덮어쓸 수 있어 그대로 제출하지 않음)
+  const pauseAndWaitForDraft = useCallback(async (): Promise<boolean> => {
+    pausedRef.current = true;
+    if (!inflightRef.current) {
+      return true;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), DRAFT_WAIT_LIMIT_MS);
+    });
+    const settled = await Promise.race([inflightRef.current.then(() => true as const), timeout]);
+    clearTimeout(timer);
+    return settled;
+  }, []);
+
+  // 제출이 실패하면 자동 저장을 다시 켬
+  const resumeDraft = useCallback(() => {
+    pausedRef.current = false;
+  }, []);
+
+  return {
+    handleClickSaveDraft,
+    isPutDraftPending,
+    isSaveSuccess,
+    pauseAndWaitForDraft,
+    resumeDraft,
+  };
 };
