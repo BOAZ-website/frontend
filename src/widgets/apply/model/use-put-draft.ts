@@ -5,6 +5,7 @@ import { saveDraftApi } from '@/shared/api/recruitment';
 import type { DraftRequest } from '@/shared/api/types';
 
 const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
+const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
 
 interface UsePutDraftParams {
   recruitmentId: number;
@@ -116,9 +117,19 @@ export const usePutDraft = ({
   };
 
   // 제출 직전에 호출: 자동 저장을 멈추고 진행 중인 임시저장이 끝날 때까지 기다림
-  const pauseAndWaitForDraft = useCallback(async () => {
+  // 응답이 오지 않는 임시저장에 제출이 묶이지 않게 기다리는 시간에 상한을 둠. 상한을 넘기면 false를 반환하고 제출하지 않음(늦게 끝난 저장이 덮어쓸 수 있어 그대로 제출하지 않음)
+  const pauseAndWaitForDraft = useCallback(async (): Promise<boolean> => {
     pausedRef.current = true;
-    await inflightRef.current;
+    if (!inflightRef.current) {
+      return true;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), DRAFT_WAIT_LIMIT_MS);
+    });
+    const settled = await Promise.race([inflightRef.current.then(() => true as const), timeout]);
+    clearTimeout(timer);
+    return settled;
   }, []);
 
   // 제출이 실패하면 자동 저장을 다시 켬
