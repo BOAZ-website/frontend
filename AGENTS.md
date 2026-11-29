@@ -2,20 +2,28 @@
 
 사람과 AI 도구(Claude Code, Codex, Cursor 등)가 이 저장소에서 작업할 때 따르는 규칙.
 
-<!-- playbook-block:start 2026-11-29c -->
+<!-- playbook-block:start 2026-11-29d -->
 ## 필수: engineering-playbook 먼저 받기
 
-- 이 저장소에서 작업하기 전에 engineering-playbook 공식 저장소의 `main`을 이 저장소와 같은 상위 폴더에 받아 둔다. 처음이면 클론하고, 이미 있으면 작업 전에 아래처럼 최신으로 맞춘다.
+- 이 저장소에서 작업하기 전에 이 저장소 폴더에서 아래 명령을 그대로 실행한다. engineering-playbook 공식 저장소의 `main`을 같은 상위 폴더(`../engineering-playbook`)에 받고 확인한다. 처음이면 클론하고, 이미 있으면 최신으로 맞춘다.
   ```bash
-  git clone https://github.com/BOAZ-website/engineering-playbook.git ../engineering-playbook   # 처음 한 번
-  git -C ../engineering-playbook fetch origin main \
-    && git -C ../engineering-playbook switch main \
-    && git -C ../engineering-playbook merge --ff-only origin/main   # 하나라도 실패하면 여기서 멈춤
-  git -C ../engineering-playbook remote get-url origin            # https://github.com/BOAZ-website/engineering-playbook(.git)이어야 함
-  git -C ../engineering-playbook rev-parse HEAD origin/main       # 두 줄이 같아야 함
-  git -C ../engineering-playbook status --porcelain -uno          # 아무것도 나오지 않아야 함
+  (
+    set -e
+    P=../engineering-playbook
+    [ -d "$P" ] || git clone https://github.com/BOAZ-website/engineering-playbook.git "$P"
+    url=$(git -C "$P" remote get-url origin)
+    [ "${url%.git}" = https://github.com/BOAZ-website/engineering-playbook ] || { echo "중단: origin이 공식 저장소가 아님($url)"; exit 1; }
+    git -C "$P" fetch origin +refs/heads/main:refs/remotes/origin/main
+    want=$(git -C "$P" rev-parse refs/remotes/origin/main)
+    git -C "$P" switch -q main
+    git -C "$P" merge -q --ff-only "$want"
+    [ "$(git -C "$P" rev-parse HEAD)" = "$want" ] || { echo "중단: HEAD가 공식 main과 다름"; exit 1; }
+    [ -z "$(git -C "$P" status --porcelain -uno)" ] || { echo "중단: 수정한 파일이 있음"; exit 1; }
+    [ -z "$(git -C "$P" ls-files -v | grep '^[a-zS] ')" ] || { echo "중단: 변경을 숨기는 표시(assume-unchanged·skip-worktree)가 있음"; exit 1; }
+    echo "확인 완료: $want"
+  )
   ```
-- 확인 기준: 받기(`fetch`)가 성공했고, `origin`이 공식 저장소이고, `main` 브랜치이며, `HEAD`가 `origin/main`과 같은 커밋이고, 수정한 파일이 없을 때만 그 내용을 따른다. 받기에 실패했거나 포크, 다른 브랜치, 로컬 수정이 있는 상태의 playbook은 기준으로 쓰지 않는다.
+- 확인 기준: 명령이 `확인 완료`를 출력하고 종료 코드 0으로 끝났을 때만 그 내용을 따른다. 어느 단계든 실패하면 그 자리에서 멈추고 0이 아닌 종료 코드를 낸다(origin이 공식 저장소가 아니면 받기 전에 멈춰 기존 `main`을 바꾸지 않음).
 - 브랜치·커밋·이슈·PR·리뷰·권한·문서 작성을 포함한 모든 개발 규칙은 engineering-playbook의 지침을 따른다. 이 파일과 playbook 내용이 다르면 playbook이 우선한다.
 - AI 도구는 위 확인 기준을 만족하지 못하면 개발 작업(코드 수정, 커밋, 이슈·PR 생성)을 시작하지 않고 사용자에게 알린다. playbook 없이 AI로 개발할 수 없다.
 <!-- playbook-block:end -->
