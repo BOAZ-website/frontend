@@ -72,14 +72,21 @@ while read -r f; do
     grep -qxF "$f" "$CREATED" || echo "$f" >> "$CREATED"
     echo "생성: $f"
   elif grep -q "PreconditionFailed" <<< "$out"; then
-    echo "이미 있음, 건드리지 않음: $f"
+    if grep -qxF "$f" "$CREATED"; then
+      # 이전 실행이 올렸지만 무효화되지 않았을 수 있다(터미널 종료, kill -9 등). 다시 무효화 대상에 넣는다
+      echo "$f" >> "$RUN_CREATED"
+      echo "이미 있음(이전 실행이 올림), 다시 무효화: $f"
+    else
+      echo "이미 있음, 건드리지 않음: $f"
+    fi
   else
     echo "실패, 중단: $f" >&2; echo "$out" >&2; false
   fi
 done <<< "$files"
 
-echo "대상 ${count}개 중 이번에 생성 $(wc -l < "$RUN_CREATED" | tr -d ' ')개 (누적 목록: $CREATED)"
+echo "대상 ${count}개 중 이번에 무효화할 경로 $(wc -l < "$RUN_CREATED" | tr -d ' ')개 (누적 목록: $CREATED)"
 # 무효화가 끝날 때까지 중단 처리를 유지한다. 그 사이 실패·신호가 오면 중단 처리가 다시 무효화한다(같은 경로라 중복돼도 무해)
 invalidate "$RUN_CREATED"
 aborted=1
 trap - ERR INT TERM
+rm -f "$RUN_CREATED"

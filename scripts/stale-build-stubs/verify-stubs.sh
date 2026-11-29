@@ -5,24 +5,31 @@
 set -uo pipefail
 list="${1:?대상 목록이 필요합니다}"
 base="${BASE_URL:-https://www.bigdataboaz.com}"
+[ -s "$list" ] || { echo "대상 목록이 없거나 비어 있습니다: $list" >&2; exit 1; }
 body=$(mktemp)
 headers=$(mktemp)
 trap 'rm -f "$body" "$headers"' EXIT
-[ -r "$list" ] || { echo "대상 목록을 읽을 수 없습니다: $list" >&2; exit 1; }
-bad=0
-total=0
-files=0
 
+# 목록을 한 번 읽어 둔다(CRLF·빈 줄 무시). 진입 주소 검사의 "예전 진입 파일" 비교에도 쓴다
+targets=()
 while read -r f || [ -n "$f" ]; do
-  [ -z "$f" ] && continue
-  total=$((total + 1))
-  files=$((files + 1))
+  f="${f%$'\r'}"
+  [ -n "$f" ] && targets+=("$f")
+done < "$list"
+[ "${#targets[@]}" -gt 0 ] || { echo "대상 목록에 파일이 없습니다: $list" >&2; exit 1; }
+
+fetch() { # $1 = URL. 상태 코드를 출력하고, 본문은 $body, 헤더는 $headers 에 받는다
   : > "$body"
-  if ! code=$(curl -sS --max-time 10 -D "$headers" -o "$body" -w '%{http_code}' "$base/$f"); then
-    echo "n $f (요청 실패)"; bad=$((bad + 1)); continue
+  curl -sS --max-time 10 -D "$headers" -o "$body" -w '%{http_code}' "$1"
+}
+header() { grep -i "^$1:" "$headers" | tr -d '\r' | cut -d' ' -f2- || true; }
+
+file_bad=0
+for f in "${targets[@]}"; do
+  if ! code=$(fetch "$base/$f"); then
+    echo "n $f (요청 실패)"; file_bad=$((file_bad + 1)); continue
   fi
-  ct=$(grep -i '^content-type:' "$headers" | tr -d '\r' | cut -d' ' -f2 || true)
-  cc=$(grep -i '^cache-control:' "$headers" | tr -d '\r' | cut -d' ' -f2- || true)
+  ct=$(header content-type); cc=$(header cache-control)
   ok=y
   [ "$code" = 200 ] || ok=n
   [ "$cc" = no-cache ] || ok=n
@@ -31,26 +38,34 @@ while read -r f || [ -n "$f" ]; do
     *.css) { [ "$ct" = text/css ] && [ ! -s "$body" ]; } || ok=n ;; # 새로고침용 CSS는 빈 파일
   esac
   echo "$ok $f ($code, ${ct:-content-type 없음}, ${cc:-cache-control 없음})"
-  [ "$ok" = y ] || bad=$((bad + 1))
-done < "$list"
+  [ "$ok" = y ] || file_bad=$((file_bad + 1))
+done
 
-# 직접 들어오는 주소의 HTML이 현행 진입 파일을 부르는지 본다. 요청 실패, 진입 파일 없음, 대상 목록의 예전 진입 파일은 실패
-for p in / /curriculum /archive /faq /recruiting; do
-  total=$((total + 1))
+# 직접 들어오는 주소의 HTML이 현행 진입 파일을 부르고, 그 파일이 실제 JS로 오는지 본다
+entry_bad=0
+paths=(/ /curriculum /archive /faq /recruiting)
+for p in "${paths[@]}"; do
   if ! html=$(curl -sS --max-time 10 --fail "$base$p"); then
-    echo "n $p (요청 실패)"; bad=$((bad + 1)); continue
+    echo "n $p (요청 실패)"; entry_bad=$((entry_bad + 1)); continue
   fi
   entry=$(grep -oE '/assets/index-[^"]+\.js' <<< "$html" | head -1 || true)
   if [ -z "$entry" ]; then
-    echo "n $p (진입 파일을 찾지 못함)"; bad=$((bad + 1))
-  elif grep -qxF "assets/${entry#/assets/}" "$list"; then
-    echo "n $p → $entry (예전 진입 파일)"; bad=$((bad + 1))
-  else
+    echo "n $p (진입 파일을 찾지 못함)"; entry_bad=$((entry_bad + 1)); continue
+  fi
+  for t in "${targets[@]}"; do
+    if [ "/$t" = "$entry" ]; then
+      echo "n $p → $entry (예전 진입 파일)"; entry_bad=$((entry_bad + 1)); continue 2
+    fi
+  done
+  code=$(fetch "$base$entry" || echo "요청 실패")
+  ct=$(header content-type)
+  if [ "$code" = 200 ] && [ "$ct" = text/javascript ] && ! grep -q '#234' "$body"; then
     echo "y $p → $entry"
+  else
+    echo "n $p → $entry ($code, ${ct:-content-type 없음}, 현행 진입 파일이 정상으로 오지 않음)"
+    entry_bad=$((entry_bad + 1))
   fi
 done
 
-echo "검사 ${total}개(대상 파일 ${files}개, 직접 진입 주소 5개) 중 실패 ${bad}개"
-# 진입 주소만 통과하고 대상 파일을 하나도 확인하지 못한 경우는 성공이 아니다
-[ "$files" -gt 0 ] || { echo "대상 파일을 하나도 확인하지 못했습니다" >&2; exit 1; }
-[ "$bad" -eq 0 ]
+echo "대상 파일 ${#targets[@]}개 중 실패 ${file_bad}개, 직접 진입 주소 ${#paths[@]}개 중 실패 ${entry_bad}개"
+[ "$file_bad" -eq 0 ] && [ "$entry_bad" -eq 0 ]
