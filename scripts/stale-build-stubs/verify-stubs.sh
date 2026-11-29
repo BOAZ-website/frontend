@@ -25,16 +25,27 @@ while read -r f || [ -n "$f" ]; do
   [ "$cc" = no-cache ] || ok=n
   case "$f" in
     *.js) { [ "$ct" = text/javascript ] && grep -q '#234' "$body"; } || ok=n ;;
-    *.css) [ "$ct" = text/css ] || ok=n ;;
+    *.css) { [ "$ct" = text/css ] && [ ! -s "$body" ]; } || ok=n ;; # 새로고침용 CSS는 빈 파일
   esac
   echo "$ok $f ($code, ${ct:-content-type 없음}, ${cc:-cache-control 없음})"
   [ "$ok" = y ] || bad=$((bad + 1))
 done < "$list"
 
+# 직접 들어오는 주소의 HTML이 현행 진입 파일을 부르는지 본다. 요청 실패, 진입 파일 없음, 대상 목록의 예전 진입 파일은 실패
 for p in / /curriculum /archive /faq /recruiting; do
-  entry=$(curl -sS --max-time 10 "$base$p" | grep -oE '/assets/index-[^"]+\.js' | head -1 || true)
-  echo "$p → ${entry:-진입 파일을 찾지 못함}"
+  total=$((total + 1))
+  if ! html=$(curl -sS --max-time 10 --fail "$base$p"); then
+    echo "n $p (요청 실패)"; bad=$((bad + 1)); continue
+  fi
+  entry=$(grep -oE '/assets/index-[^"]+\.js' <<< "$html" | head -1 || true)
+  if [ -z "$entry" ]; then
+    echo "n $p (진입 파일을 찾지 못함)"; bad=$((bad + 1))
+  elif grep -qxF "assets/${entry#/assets/}" "$list"; then
+    echo "n $p → $entry (예전 진입 파일)"; bad=$((bad + 1))
+  else
+    echo "y $p → $entry"
+  fi
 done
 
-echo "대상 ${total}개 중 실패 ${bad}개"
+echo "검사 ${total}개(파일과 직접 진입 주소 5개) 중 실패 ${bad}개"
 [ "$bad" -eq 0 ] && [ "$total" -gt 0 ]

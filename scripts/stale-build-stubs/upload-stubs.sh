@@ -45,7 +45,17 @@ files=$(cd "$dir" && find assets -type f | sort)
 
 # 이번 실행에서 생성한 키. 중간에 멈춰도 그때까지 올린 경로는 무효화한다
 RUN_CREATED=$(mktemp)
-trap 'echo "중단됨: 이번 실행에서 올린 경로를 무효화합니다" >&2; invalidate "$RUN_CREATED" || true' ERR
+aborted=0
+on_abort() { # 명령 실패(ERR)와 Ctrl+C·종료 신호(INT·TERM) 모두에서 한 번만 실행
+  [ "$aborted" -eq 1 ] && return
+  aborted=1
+  trap - ERR INT TERM
+  echo "중단됨: 이번 실행에서 올린 경로를 무효화합니다" >&2
+  invalidate "$RUN_CREATED" || true
+}
+trap on_abort ERR
+trap 'on_abort; exit 130' INT
+trap 'on_abort; exit 143' TERM
 
 count=0
 while read -r f; do
@@ -67,7 +77,8 @@ while read -r f; do
     echo "실패, 중단: $f" >&2; echo "$out" >&2; false
   fi
 done <<< "$files"
-trap - ERR
+# 정상 완료는 아래에서 한 번만 무효화한다(중단 처리와 중복되지 않게 해제)
+trap - ERR INT TERM
 
 echo "대상 ${count}개 중 이번에 생성 $(wc -l < "$RUN_CREATED" | tr -d ' ')개 (누적 목록: $CREATED)"
 invalidate "$RUN_CREATED"
