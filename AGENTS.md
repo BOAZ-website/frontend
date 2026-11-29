@@ -39,21 +39,18 @@ Notion 문서, PR·이슈 본문, 저장소 안 문서(README 등)를 쓰거나 
 - 커밋: `type: 설명`(이슈 번호 선택. type은 feat fix refactor docs init style chore test deploy add del types), lefthook 훅 있음(`pre-commit`: lint·format·stylelint, `pre-push`: check-types, `commit-msg`: `commitlint.config.ts`로 커밋 메시지 검사)
 - PR 저장소별 확인: lint·stylelint·check-types·build 통과, UI 변경 시 스크린샷
 
-## GitHub 이슈 생성 규칙 (BOAZ-website 공통)
+<!-- playbook-block:start 2026-11-29 -->
+## 작업별로 먼저 읽을 playbook 문서
 
-사람과 AI 도구가 이 저장소에 이슈를 만들 때 따르는 규칙. 기준 문서는 engineering-playbook `conventions/issue-pr.md` "분류 방식"과 "분류 기준"이다.
+규칙은 아래 문서에만 있다. 이 파일에 기준을 복사하지 않는다. 해당 작업을 하기 전에 그 절을 읽고 따른다.
 
-- 이슈는 `gh issue create`가 아니라 engineering-playbook의 `tools/new-issue.sh`로 만든다. 필수 값 6개(Assignee, 작업 종류 라벨, Type, Priority, 보드 편입, Project)를 한 번에 지정하고, 하나라도 빠지면 이슈를 만들지 않는다. 로컬 클론 기준 경로는 `../engineering-playbook/tools/new-issue.sh`이고 `gh auth refresh -s project` 권한이 필요하다.
-  ```bash
-  bash ../engineering-playbook/tools/new-issue.sh -R <저장소> -t "[Type] 내용" -P <Urgent|High|Medium|Low> -j "<Project 값>" -b body.md [-p 상위이슈]
-  ```
-- 이유: 이슈 검사 워크플로(repo-rule-keeper)의 토큰은 조직 보드 필드를 쓸 수 없어 누락 알림만 남긴다. 값은 이슈를 만들 때 넣어야 한다.
-- 작업 종류 라벨과 Type: 제목 접두어로 정해진다. `[Feat]`는 Feature, `[Fix]`·`[Hotfix]`는 Bug, 나머지(`[Docs]`·`[Refactor]`·`[Style]`·`[Test]`·`[Chore]`)는 Task.
-- Priority: 아래 기준으로 정하고, 애매하면 PM에게 묻는다.
-  - `Urgent`(긴급): 장애나 모집·운영이 막힌 경우만
-  - `High`(높음): 이번 스프린트 목표. 중요성과 시급성이 둘 다 높음
-  - `Medium`(중간): 다음 스프린트 대상. 중요성과 시급성 중 하나만 높거나 둘 다 중간
-  - `Low`(낮음): 여유가 있을 때. 둘 다 낮음
-- Project(보드 "BOAZ-website project"의 필드): 이 저장소 기본값은 홈페이지 운영 & 유지보수. 배포·CI/CD·운영 작업은 SRE & 장애 대응이고, 판정 순서는 기준 문서의 판정 표를 따른다.
-- 보드 편입: 스크립트가 함께 처리한다. 이미 만든 이슈에 값이 비어 있으면 `-r <이슈 번호>`로 남은 값만 채운다.
-- 작업이 PR 여러 개로 나뉘면 `-p <상위 이슈 번호>`로 하위 이슈를 만들고, PR마다 이슈 하나를 `Closes`로 닫는다.
+| 작업 | 먼저 읽을 곳(`../engineering-playbook/` 기준) |
+|---|---|
+| 이슈 만들기 | `conventions/issue-pr.md` "이슈", "분류 방식", "분류 기준". 이슈는 `gh issue create`가 아니라 `tools/new-issue.sh`로 만든다 |
+| 브랜치·커밋 | `conventions/git.md`, 이 저장소 값은 `conventions/repos.md`의 이 저장소 행 |
+| PR 올리기·머지 | `conventions/issue-pr.md` "PR 제목과 이슈 연결", "PR", "체크리스트 완료와 머지·종료" |
+| 리뷰 | `conventions/code-review.md` |
+| AI 도구 사용 | `conventions/ai-usage.md` |
+
+- 이 저장소의 Project 기본값: 홈페이지 운영 & 유지보수
+<!-- playbook-block:end -->
