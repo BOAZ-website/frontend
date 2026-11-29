@@ -7,6 +7,10 @@ const CHUNK_RELOAD_KEY = 'chunk-reload-build';
 
 // 배포 전에 열린 탭은 이미 지워진 옛 chunk를 찾는다. 새로고침해 새 index.html을 받게 한다.
 window.addEventListener('vite:preloadError', (event) => {
+  // 네트워크가 끊긴 실패는 배포와 무관하므로, 빌드당 한 번뿐인 새로고침 기회를 쓰지 않는다
+  if (!navigator.onLine) {
+    return;
+  }
   // 빌드된 진입 파일 주소(index-<hash>.js)라 배포마다 달라진다
   const currentBuild = import.meta.url;
   try {
