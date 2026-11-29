@@ -8,12 +8,15 @@ base="${BASE_URL:-https://www.bigdataboaz.com}"
 body=$(mktemp)
 headers=$(mktemp)
 trap 'rm -f "$body" "$headers"' EXIT
+[ -r "$list" ] || { echo "대상 목록을 읽을 수 없습니다: $list" >&2; exit 1; }
 bad=0
 total=0
+files=0
 
 while read -r f || [ -n "$f" ]; do
   [ -z "$f" ] && continue
   total=$((total + 1))
+  files=$((files + 1))
   : > "$body"
   if ! code=$(curl -sS --max-time 10 -D "$headers" -o "$body" -w '%{http_code}' "$base/$f"); then
     echo "n $f (요청 실패)"; bad=$((bad + 1)); continue
@@ -47,5 +50,7 @@ for p in / /curriculum /archive /faq /recruiting; do
   fi
 done
 
-echo "검사 ${total}개(파일과 직접 진입 주소 5개) 중 실패 ${bad}개"
-[ "$bad" -eq 0 ] && [ "$total" -gt 0 ]
+echo "검사 ${total}개(대상 파일 ${files}개, 직접 진입 주소 5개) 중 실패 ${bad}개"
+# 진입 주소만 통과하고 대상 파일을 하나도 확인하지 못한 경우는 성공이 아니다
+[ "$files" -gt 0 ] || { echo "대상 파일을 하나도 확인하지 못했습니다" >&2; exit 1; }
+[ "$bad" -eq 0 ]

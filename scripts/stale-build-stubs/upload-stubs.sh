@@ -77,8 +77,9 @@ while read -r f; do
     echo "실패, 중단: $f" >&2; echo "$out" >&2; false
   fi
 done <<< "$files"
-# 정상 완료는 아래에서 한 번만 무효화한다(중단 처리와 중복되지 않게 해제)
-trap - ERR INT TERM
 
 echo "대상 ${count}개 중 이번에 생성 $(wc -l < "$RUN_CREATED" | tr -d ' ')개 (누적 목록: $CREATED)"
+# 무효화가 끝날 때까지 중단 처리를 유지한다. 그 사이 실패·신호가 오면 중단 처리가 다시 무효화한다(같은 경로라 중복돼도 무해)
 invalidate "$RUN_CREATED"
+aborted=1
+trap - ERR INT TERM
