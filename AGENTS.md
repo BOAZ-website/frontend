@@ -2,7 +2,7 @@
 
 사람과 AI 도구(Claude Code, Codex, Cursor 등)가 이 저장소에서 작업할 때 따르는 규칙.
 
-<!-- playbook-block:start 2026-11-29d -->
+<!-- playbook-block:start 2026-11-29e -->
 ## 필수: engineering-playbook 먼저 받기
 
 - 이 저장소에서 작업하기 전에 이 저장소 폴더에서 아래 명령을 그대로 실행한다. engineering-playbook 공식 저장소의 `main`을 같은 상위 폴더(`../engineering-playbook`)에 받고 확인한다. 처음이면 클론하고, 이미 있으면 최신으로 맞춘다.
@@ -10,39 +10,45 @@
   (
     set -e
     P=../engineering-playbook
-    [ -d "$P" ] || git clone https://github.com/BOAZ-website/engineering-playbook.git "$P"
-    url=$(git -C "$P" remote get-url origin)
-    [ "${url%.git}" = https://github.com/BOAZ-website/engineering-playbook ] || { echo "중단: origin이 공식 저장소가 아님($url)"; exit 1; }
-    git -C "$P" fetch origin +refs/heads/main:refs/remotes/origin/main
-    want=$(git -C "$P" rev-parse refs/remotes/origin/main)
-    git -C "$P" switch -q main
-    git -C "$P" merge -q --ff-only "$want"
-    [ "$(git -C "$P" rev-parse HEAD)" = "$want" ] || { echo "중단: HEAD가 공식 main과 다름"; exit 1; }
-    [ -z "$(git -C "$P" status --porcelain -uno)" ] || { echo "중단: 수정한 파일이 있음"; exit 1; }
-    [ -z "$(git -C "$P" ls-files -v | grep '^[a-zS] ')" ] || { echo "중단: 변경을 숨기는 표시(assume-unchanged·skip-worktree)가 있음"; exit 1; }
+    fail() { echo "중단: $1" >&2; exit 1; }
+    [ -d "$P" ] || git clone -q https://github.com/BOAZ-website/engineering-playbook.git "$P" || fail "클론 실패"
+    url=$(git -C "$P" remote get-url origin) || fail "origin을 읽지 못함"
+    u=${url%/}; u=${u%.git}
+    case "$u" in
+      https://github.com/BOAZ-website/engineering-playbook|git@github.com:BOAZ-website/engineering-playbook|ssh://git@github.com/BOAZ-website/engineering-playbook) ;;
+      *) fail "origin이 공식 저장소가 아님(허용: https://github.com/BOAZ-website/engineering-playbook, git@github.com:BOAZ-website/engineering-playbook, ssh://git@github.com/BOAZ-website/engineering-playbook)" ;;
+    esac
+    hidden() {
+      lf=$(git -C "$P" ls-files -v) || fail "파일 목록을 읽지 못함"
+      rc=0; printf '%s\n' "$lf" | LC_ALL=C grep -q '^[a-zS] ' || rc=$?
+      [ "$rc" -ne 0 ] || fail "변경을 숨기는 표시(assume-unchanged·skip-worktree)가 있음"
+      [ "$rc" -eq 1 ] || fail "검사 실패(grep 종료 코드 $rc)"
+    }
+    st=$(git -C "$P" status --porcelain -uno) || fail "상태를 읽지 못함"
+    [ -z "$st" ] || fail "수정한 파일이 있음"
+    hidden
+    git -C "$P" fetch -q origin +refs/heads/main:refs/remotes/origin/main || fail "받기 실패"
+    want=$(git -C "$P" rev-parse --verify refs/remotes/origin/main) || fail "origin/main을 읽지 못함"
+    git -C "$P" switch -q main || fail "main으로 바꾸지 못함"
+    git -C "$P" merge -q --ff-only "$want" || fail "main을 공식 main으로 맞추지 못함"
+    head=$(git -C "$P" rev-parse --verify HEAD) || fail "HEAD를 읽지 못함"
+    [ "$head" = "$want" ] || fail "HEAD가 공식 main과 다름"
+    st=$(git -C "$P" status --porcelain -uno) || fail "상태를 읽지 못함"
+    [ -z "$st" ] || fail "수정한 파일이 있음"
+    hidden
     echo "확인 완료: $want"
   )
   ```
-- 확인 기준: 명령이 `확인 완료`를 출력하고 종료 코드 0으로 끝났을 때만 그 내용을 따른다. 어느 단계든 실패하면 그 자리에서 멈추고 0이 아닌 종료 코드를 낸다(origin이 공식 저장소가 아니면 받기 전에 멈춰 기존 `main`을 바꾸지 않음).
+- 확인 기준: 명령이 `확인 완료`를 출력하고 종료 코드 0으로 끝났을 때만 그 내용을 따른다. 어느 단계든 실패하면 그 자리에서 멈추고 0이 아닌 종료 코드를 낸다. origin이 공식 저장소가 아니거나 수정한 파일·변경을 숨기는 표시가 있으면 받기 전에 멈춰 기존 `main`을 바꾸지 않는다.
+- 공식 저장소 주소로 인정하는 것은 `https://github.com/BOAZ-website/engineering-playbook`, `git@github.com:BOAZ-website/engineering-playbook`, `ssh://git@github.com/BOAZ-website/engineering-playbook` 세 가지(끝의 `.git`, `/`는 있어도 됨)뿐이다. 포크나 다른 주소로 받은 폴더는 기준으로 쓰지 않는다.
 - 브랜치·커밋·이슈·PR·리뷰·권한·문서 작성을 포함한 모든 개발 규칙은 engineering-playbook의 지침을 따른다. 이 파일과 playbook 내용이 다르면 playbook이 우선한다.
 - AI 도구는 위 확인 기준을 만족하지 못하면 개발 작업(코드 수정, 커밋, 이슈·PR 생성)을 시작하지 않고 사용자에게 알린다. playbook 없이 AI로 개발할 수 없다.
 <!-- playbook-block:end -->
 
-## 협업 규칙
-
-브랜치·이슈·PR·리뷰는 engineering-playbook을 따른다.
-- 공통: conventions/issue-pr.md, conventions/git.md, conventions/code-review.md
-- 이 저장소의 차이: conventions/repos.md의 frontend 행
-- 이슈 생성: engineering-playbook 저장소의 tools/new-issue.sh(playbook을 클론해 실행, 필수 6값), PR은 Closes 1개
-- AI 도구 사용: conventions/ai-usage.md
-이 저장소 고유 규칙(여기에만 둠):
-- 커밋: `type: 설명`(이슈 번호 선택. type은 feat fix refactor docs init style chore test deploy add del types), lefthook 훅 있음(`pre-commit`: lint·format·stylelint, `pre-push`: check-types, `commit-msg`: `commitlint.config.ts`로 커밋 메시지 검사)
-- PR 저장소별 확인: lint·stylelint·check-types·build 통과, UI 변경 시 스크린샷
-
-<!-- playbook-block:start 2026-11-29b -->
+<!-- playbook-block:start 2026-11-29e -->
 ## 작업별로 먼저 읽을 playbook 문서
 
-규칙은 아래 문서에만 있다. 이 파일에 기준을 복사하지 않는다. 해당 작업을 하기 전에 그 절을 읽고 따른다.
+공통 규칙은 아래 문서에만 있고 이 파일에 복사하지 않는다. 이 저장소 고유 규칙은 아래 "협업 규칙" 절에만 둔다. 해당 작업을 하기 전에 표의 문서와 "협업 규칙" 절을 함께 읽고 따른다.
 
 | 작업 | 먼저 읽을 곳(`../engineering-playbook/` 기준) |
 |---|---|
@@ -55,3 +61,9 @@
 
 - 이 저장소의 Project 기본값: 홈페이지 운영 & 유지보수
 <!-- playbook-block:end -->
+
+## 협업 규칙
+
+이 저장소에만 있는 규칙이다. 공통 규칙은 위 "작업별로 먼저 읽을 playbook 문서"를 따른다.
+- 커밋: `type: 설명`(이슈 번호 선택. type은 feat fix refactor docs init style chore test deploy add del types), lefthook 훅 있음(`pre-commit`: lint·format·stylelint, `pre-push`: check-types, `commit-msg`: `commitlint.config.ts`로 커밋 메시지 검사)
+- PR 저장소별 확인: lint·stylelint·check-types·build 통과, UI 변경 시 스크린샷
