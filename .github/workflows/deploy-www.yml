@@ -6,7 +6,8 @@ on:
 
 concurrency:
   group: deploy-www
-  cancel-in-progress: true
+  # 업로드 도중 취소되면 일부 파일만 바뀐 채 남으므로, 진행 중인 배포는 끝까지 두고 다음 배포를 기다리게 한다
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -54,7 +55,13 @@ jobs:
         run: |
           test -d dist
           test -f dist/index.html
-          aws s3 sync dist/ s3://${{ secrets.S3_BUCKET_WWW }} --delete
+          # 1. 해시 파일(dist/assets 바로 아래)은 지우지 않는다. 배포 전부터 열린 탭이 예전 chunk를 계속 받을 수 있게 하기 위함
+          aws s3 sync dist/assets s3://${{ secrets.S3_BUCKET_WWW }}/assets --exclude "images/*"
+          # 2. 나머지 파일은 지운 파일까지 반영한다. 필터로 뺀 index.html과 해시 파일은 삭제 대상에서도 빠진다
+          aws s3 sync dist/ s3://${{ secrets.S3_BUCKET_WWW }} --delete \
+            --exclude "index.html" --exclude "assets/*" --include "assets/images/*"
+          # 3. 진입점은 마지막에 바꾼다. no-cache로 브라우저가 매번 새 버전인지 확인하게 한다
+          aws s3 cp dist/index.html s3://${{ secrets.S3_BUCKET_WWW }}/index.html --cache-control "no-cache"
 
       - name: Invalidate CloudFront cache
         run: |
