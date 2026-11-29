@@ -33,7 +33,6 @@ const VersionSelect = ({ options, value, onChange }: VersionSelectProps) => {
         <button
           type="button"
           className={styles.trigger}
-          aria-haspopup="listbox"
           aria-expanded={isOpen}
           aria-label={`시행일 ${selectedLabel}`}
           onClick={() => setIsOpen(!isOpen)}
@@ -43,13 +42,12 @@ const VersionSelect = ({ options, value, onChange }: VersionSelectProps) => {
         </button>
 
         {isOpen && (
-          <div className={styles.overlay} role="listbox">
+          <div className={styles.overlay}>
             {options.map((option) => (
               <button
                 key={option.value}
                 type="button"
-                role="option"
-                aria-selected={option.value === value}
+                aria-current={option.value === value ? 'true' : undefined}
                 className={styles.option[option.value === value ? 'selected' : 'default']}
                 onClick={() => {
                   onChange(option.value);

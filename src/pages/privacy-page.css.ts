@@ -39,6 +39,11 @@ export const pageTitle = style({
   color: themeVars.color.grayscale.white,
 });
 
+export const effectiveDate = style({
+  ...typography.body5_rg_16,
+  color: themeVars.color.grayscale[400],
+});
+
 export const intro = style({
   ...typography.body5_rg_16,
   color: themeVars.color.grayscale[200],

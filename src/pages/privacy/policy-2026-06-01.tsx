@@ -3,6 +3,8 @@ import * as styles from '../privacy-page.css';
 /** 2026-06-01 시행 개인정보 처리방침. 이전 버전으로 계속 볼 수 있게 내용을 그대로 둔다. */
 const PrivacyPolicy20260601 = () => (
   <>
+    <p className={styles.effectiveDate}>시행일: 2026년 6월 1일</p>
+
     <p className={styles.intro}>
       빅데이터 연합동아리 BOAZ(이하 &quot;BOAZ&quot;)는 이용자의 개인정보를 중요하게 생각하며,
       「개인정보 보호법」 등 관련 법령을 준수하여 개인정보를 적법하게 처리하고 안전하게 관리합니다.
