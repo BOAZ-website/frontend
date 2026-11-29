@@ -60,7 +60,12 @@ export const usePutDraft = ({
 
   const putDraftIfChanged = useCallback(
     (data: DraftRequest) => {
-      if (pausedRef.current || lastSavedRef.current === JSON.stringify(data)) {
+      // 진행 중인 저장이 있으면 보내지 않음. 동시에 두 요청이 나가면 제출이 먼저 나간 요청을 기다리지 못함(다음 주기에 다시 저장)
+      if (
+        pausedRef.current ||
+        inflightRef.current ||
+        lastSavedRef.current === JSON.stringify(data)
+      ) {
         return;
       }
       const request: Promise<unknown> = putDraft(data)

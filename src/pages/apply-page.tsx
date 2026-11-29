@@ -317,20 +317,25 @@ const ApplyPage = () => {
     }
     isSubmittingRef.current = true;
     // 자동 임시저장과 제출이 겹치면 늦게 끝난 임시저장이 제출한 답변을 덮어쓸 수 있어, 저장을 멈추고 끝나기를 기다린 뒤 제출함
-    await pauseAndWaitForDraft();
-    const personalPayload = personalInfo.toApiPayload();
-    submitMutation.mutate(
-      {
-        ...personalPayload,
-        answers: buildAnswers(),
-      } as ApplicationRequest,
-      {
-        onError: () => {
-          isSubmittingRef.current = false;
-          resumeDraft();
-        },
-      }
-    );
+    const release = () => {
+      isSubmittingRef.current = false;
+      resumeDraft();
+    };
+    try {
+      await pauseAndWaitForDraft();
+      const personalPayload = personalInfo.toApiPayload();
+      submitMutation.mutate(
+        {
+          ...personalPayload,
+          answers: buildAnswers(),
+        } as ApplicationRequest,
+        { onError: release }
+      );
+    } catch (error) {
+      // 제출 요청을 만들기 전에 예외가 나면 제출 잠금과 자동 저장 정지를 풀어 다시 시도할 수 있게 함
+      release();
+      throw error;
+    }
   };
 
   const trackSectionProps = {
