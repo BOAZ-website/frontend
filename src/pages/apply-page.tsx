@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router';
 
+import { MONTHS } from '@/widgets/apply/apply-dropdown';
 import { loadLocalDraft } from '@/widgets/apply/model/apply-draft';
 import {
   parseBirthDate,
@@ -44,6 +45,8 @@ const ApplyPage = () => {
 
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // 제출 직전 날짜 검사에 걸려 지원자 정보로 돌려보낼 때 빈 칸 오류를 바로 보여 주기 위함
+  const [showPersonalInfoErrors, setShowPersonalInfoErrors] = useState(false);
   const personalInfo = usePersonalInfoForm();
 
   useEffect(() => {
@@ -165,8 +168,9 @@ const ApplyPage = () => {
       if (p.birthYear) {
         personalInfo.setField('birthYear', p.birthYear);
       }
+      // 이전 버전이 저장한 로컬 초안에는 "0월"이 있을 수 있어, 1~12월이 아니면 빈 값으로 넣어 다시 고르게 함
       if (p.birthMonth) {
-        personalInfo.setField('birthMonth', p.birthMonth);
+        personalInfo.setField('birthMonth', MONTHS.includes(p.birthMonth) ? p.birthMonth : '');
       }
       if (p.birthDay) {
         personalInfo.setField('birthDay', p.birthDay);
@@ -175,7 +179,10 @@ const ApplyPage = () => {
         personalInfo.setField('graduationYear', p.graduationYear);
       }
       if (p.graduationMonth) {
-        personalInfo.setField('graduationMonth', p.graduationMonth);
+        personalInfo.setField(
+          'graduationMonth',
+          MONTHS.includes(p.graduationMonth) ? p.graduationMonth : ''
+        );
       }
       if (p.academicGrade) {
         personalInfo.setField('academicGrade', p.academicGrade);
@@ -231,8 +238,9 @@ const ApplyPage = () => {
     ...(() => {
       try {
         const payload = personalInfo.toApiPayload();
-        const isValidDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !s.includes('NaN');
-        const isValidMonth = (s: string) => /^\d{4}-\d{2}$/.test(s) && !s.includes('NaN');
+        // 월을 고르지 않으면 "-00"이 되므로 01~12월만 서버 임시저장으로 보낸다.
+        const isValidDate = (s: string) => /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(s);
+        const isValidMonth = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
         return {
           birth_date: isValidDate(payload.birth_date) ? payload.birth_date : undefined,
           graduation_date: isValidMonth(payload.graduation_date)
@@ -309,6 +317,19 @@ const ApplyPage = () => {
 
   const handleSubmit = async () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
+      return;
+    }
+    // 1단계를 통과한 뒤 늦게 도착한 초안이 날짜 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
+    const hasInvalidDate =
+      !form.birthYear ||
+      !MONTHS.includes(form.birthMonth) ||
+      !form.birthDay ||
+      !form.graduationYear ||
+      !MONTHS.includes(form.graduationMonth);
+    if (hasInvalidDate) {
+      alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
+      setShowPersonalInfoErrors(true);
+      setCurrentStep(1);
       return;
     }
     const confirmed = window.confirm('제출하면 중복 제출이 불가합니다. 제출하시겠습니까?');
@@ -402,6 +423,7 @@ const ApplyPage = () => {
               (interviewQuestion as unknown as { description?: string })?.description
             }
             term={status?.term}
+            showErrorsOnMount={showPersonalInfoErrors}
           />
         )}
         {currentStep === 2 && (
