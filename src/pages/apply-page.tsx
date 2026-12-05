@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router';
 
+import { MONTHS } from '@/widgets/apply/apply-dropdown';
 import { loadLocalDraft } from '@/widgets/apply/model/apply-draft';
 import {
   parseBirthDate,
@@ -165,7 +166,8 @@ const ApplyPage = () => {
       if (p.birthYear) {
         personalInfo.setField('birthYear', p.birthYear);
       }
-      if (p.birthMonth) {
+      // 이전 버전이 저장한 로컬 초안에는 "0월"이 있을 수 있어 1~12월만 복원함
+      if (p.birthMonth && MONTHS.includes(p.birthMonth)) {
         personalInfo.setField('birthMonth', p.birthMonth);
       }
       if (p.birthDay) {
@@ -174,7 +176,7 @@ const ApplyPage = () => {
       if (p.graduationYear) {
         personalInfo.setField('graduationYear', p.graduationYear);
       }
-      if (p.graduationMonth) {
+      if (p.graduationMonth && MONTHS.includes(p.graduationMonth)) {
         personalInfo.setField('graduationMonth', p.graduationMonth);
       }
       if (p.academicGrade) {
@@ -311,6 +313,18 @@ const ApplyPage = () => {
 
   const handleSubmit = async () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
+      return;
+    }
+    // 1단계를 통과한 뒤 늦게 도착한 초안이 날짜 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
+    const hasInvalidDate =
+      !form.birthYear ||
+      !MONTHS.includes(form.birthMonth) ||
+      !form.birthDay ||
+      !form.graduationYear ||
+      !MONTHS.includes(form.graduationMonth);
+    if (hasInvalidDate) {
+      alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
+      setCurrentStep(1);
       return;
     }
     const confirmed = window.confirm('제출하면 중복 제출이 불가합니다. 제출하시겠습니까?');
