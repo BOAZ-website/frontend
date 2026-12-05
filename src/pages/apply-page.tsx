@@ -45,6 +45,8 @@ const ApplyPage = () => {
 
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // 제출 직전 날짜 검사에 걸려 지원자 정보로 돌려보낼 때 빈 칸 오류를 바로 보여 주기 위함
+  const [showPersonalInfoErrors, setShowPersonalInfoErrors] = useState(false);
   const personalInfo = usePersonalInfoForm();
 
   useEffect(() => {
@@ -234,8 +236,7 @@ const ApplyPage = () => {
       try {
         const payload = personalInfo.toApiPayload();
         // 월을 고르지 않으면 "-00"이 되므로 01~12월만 서버 임시저장으로 보낸다.
-        const isValidDate = (s: string) =>
-          /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(s) && !s.includes('NaN');
+        const isValidDate = (s: string) => /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(s);
         const isValidMonth = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
         return {
           birth_date: isValidDate(payload.birth_date) ? payload.birth_date : undefined,
@@ -324,6 +325,7 @@ const ApplyPage = () => {
       !MONTHS.includes(form.graduationMonth);
     if (hasInvalidDate) {
       alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
+      setShowPersonalInfoErrors(true);
       setCurrentStep(1);
       return;
     }
@@ -418,6 +420,7 @@ const ApplyPage = () => {
               (interviewQuestion as unknown as { description?: string })?.description
             }
             term={status?.term}
+            showErrorsOnMount={showPersonalInfoErrors}
           />
         )}
         {currentStep === 2 && (

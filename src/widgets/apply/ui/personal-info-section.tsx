@@ -81,6 +81,8 @@ interface PersonalInfoSectionProps {
   interviewDescription?: string;
   /** 지원 중인 모집 공고의 기수. 부문 표시 이름을 정한다. */
   term?: number;
+  /** true면 처음 열 때부터 필수 오류를 표시한다(제출 직전 검사에 걸려 돌아온 경우). */
+  showErrorsOnMount?: boolean;
 }
 
 const PersonalInfoSection = ({
@@ -92,13 +94,14 @@ const PersonalInfoSection = ({
   onInterviewAnswerChange,
   interviewDescription,
   term,
+  showErrorsOnMount = false,
 }: PersonalInfoSectionProps) => {
   const { form, setField, addDegree, setDegree, removeDegree } = formContext;
   const trackOptions = TRACKS.map((track) => ({
     label: getTrackFullLabel(track, term),
     value: track,
   }));
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(showErrorsOnMount);
   const [emailTouched, setEmailTouched] = useState(false);
   const [phoneTouched, setPhoneTouched] = useState(false);
 
