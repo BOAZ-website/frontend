@@ -168,9 +168,9 @@ const ApplyPage = () => {
       if (p.birthYear) {
         personalInfo.setField('birthYear', p.birthYear);
       }
-      // 이전 버전이 저장한 로컬 초안에는 "0월"이 있을 수 있어 1~12월만 복원함
-      if (p.birthMonth && MONTHS.includes(p.birthMonth)) {
-        personalInfo.setField('birthMonth', p.birthMonth);
+      // 이전 버전이 저장한 로컬 초안에는 "0월"이 있을 수 있어, 1~12월이 아니면 빈 값으로 넣어 다시 고르게 함
+      if (p.birthMonth) {
+        personalInfo.setField('birthMonth', MONTHS.includes(p.birthMonth) ? p.birthMonth : '');
       }
       if (p.birthDay) {
         personalInfo.setField('birthDay', p.birthDay);
@@ -178,8 +178,11 @@ const ApplyPage = () => {
       if (p.graduationYear) {
         personalInfo.setField('graduationYear', p.graduationYear);
       }
-      if (p.graduationMonth && MONTHS.includes(p.graduationMonth)) {
-        personalInfo.setField('graduationMonth', p.graduationMonth);
+      if (p.graduationMonth) {
+        personalInfo.setField(
+          'graduationMonth',
+          MONTHS.includes(p.graduationMonth) ? p.graduationMonth : ''
+        );
       }
       if (p.academicGrade) {
         personalInfo.setField('academicGrade', p.academicGrade);
