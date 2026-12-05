@@ -151,6 +151,8 @@ const PersonalInfoSection = ({
       !form.birthYear ||
       !form.birthMonth ||
       !form.birthDay ||
+      !form.graduationYear ||
+      !form.graduationMonth ||
       form.militaryStatus === null ||
       form.gradSchoolPlan === null ||
       !form.academicGrade ||

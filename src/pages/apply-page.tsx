@@ -231,8 +231,10 @@ const ApplyPage = () => {
     ...(() => {
       try {
         const payload = personalInfo.toApiPayload();
-        const isValidDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !s.includes('NaN');
-        const isValidMonth = (s: string) => /^\d{4}-\d{2}$/.test(s) && !s.includes('NaN');
+        // 월을 고르지 않으면 "-00"이 되므로 01~12월만 서버 임시저장으로 보낸다.
+        const isValidDate = (s: string) =>
+          /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(s) && !s.includes('NaN');
+        const isValidMonth = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
         return {
           birth_date: isValidDate(payload.birth_date) ? payload.birth_date : undefined,
           graduation_date: isValidMonth(payload.graduation_date)
