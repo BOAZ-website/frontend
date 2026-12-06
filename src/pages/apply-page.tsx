@@ -319,14 +319,17 @@ const ApplyPage = () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
       return;
     }
-    // 1단계를 통과한 뒤 늦게 도착한 초안이 날짜 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
-    const hasInvalidDate =
+    // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
+    // (학년·학기가 비면 last_semester가 음수로 계산됨)
+    const hasInvalidField =
       !form.birthYear ||
       !MONTHS.includes(form.birthMonth) ||
       !form.birthDay ||
       !form.graduationYear ||
-      !MONTHS.includes(form.graduationMonth);
-    if (hasInvalidDate) {
+      !MONTHS.includes(form.graduationMonth) ||
+      !form.academicGrade ||
+      !form.semester;
+    if (hasInvalidField) {
       alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
       setShowPersonalInfoErrors(true);
       setCurrentStep(1);
