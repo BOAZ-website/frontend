@@ -18,10 +18,11 @@ export const tryReload = (): boolean => {
   }
   try {
     // 이 빌드에서 이미 새로고침했다면 다시 해도 같은 빌드가 오므로 오류 화면을 그대로 둔다
-    if (sessionStorage.getItem(KEY) === currentBuild) {
+    if (sessionStorage.getItem(KEY)?.split('\n')[0] === currentBuild) {
       return false;
     }
-    sessionStorage.setItem(KEY, currentBuild);
+    // 실패한 페이지 경로도 함께 남긴다. 이동 중 실패여도 주소는 이미 그 페이지로 바뀌어 있다
+    sessionStorage.setItem(KEY, `${currentBuild}\n${window.location.pathname}`);
   } catch {
     return false; // sessionStorage를 못 쓰면 반복 방지를 보장할 수 없으므로 새로고침하지 않는다
   }
@@ -30,10 +31,14 @@ export const tryReload = (): boolean => {
   return true;
 };
 
-// 페이지 chunk를 정상으로 받았으면 기록을 지운다. 계속 실패하는 chunk는 지우지 못하므로 무한 새로고침은 없다.
+// 새로고침을 일으킨 바로 그 페이지를 정상으로 받았을 때만 기록을 지운다.
+// 다른 정상 페이지를 열어도 지우지 않으므로, 계속 실패하는 페이지가 새로고침을 반복하지 않는다.
+// 연결이 안 된 채 기회를 썼더라도 연결 뒤 그 페이지가 열리면 기회가 돌아온다.
 export const markPageLoaded = () => {
   try {
-    sessionStorage.removeItem(KEY);
+    if (sessionStorage.getItem(KEY)?.split('\n')[1] === window.location.pathname) {
+      sessionStorage.removeItem(KEY);
+    }
   } catch {
     // sessionStorage를 못 쓰면 지울 기록도 없다
   }
