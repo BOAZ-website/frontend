@@ -23,24 +23,25 @@ probe() {
 curl_err() { [ -s "$work/err.txt" ] && echo " ($(tr '\n' ' ' < "$work/err.txt"))"; }
 
 # 아래 헤더·본문 검사는 마지막 시도의 응답 하나로 한다 (200이 아닌 응답의 본문·헤더로 통과하지 않게)
-# 횟수가 아니라 경과 시간으로 5분을 센다. 요청 하나가 15초를 넘지 않으므로 마감을 넘겨도 15초 이내다
+# 횟수가 아니라 경과 시간으로 5분을 센다. 요청마다 남은 시간을 넘지 않게 --max-time을 줄여 5분을 넘기지 않는다
 deadline=$((SECONDS + 300))
 while :; do
-  : > "$work/h.txt"; : > "$work/index.html"
-  status="$(curl -sS --max-time 15 -D "$work/h.txt" -o "$work/index.html" -w '%{http_code}' "$base/" 2>"$work/err.txt")" || status=000
-  if [ "$status" = 200 ] && { [ -z "${DEPLOY_ID:-}" ] || grep -qF "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; }; then break; fi
   left=$((deadline - SECONDS))
-  if [ "$left" -le 0 ]; then bad "5분이 지나도 사이트 index.html이 200으로 ${DEPLOY_ID:-새} 배포를 보여 주지 않음 (마지막 응답 $status)$(curl_err)"
+  if [ "$left" -le 0 ]; then bad "5분이 지나도 사이트 index.html이 200으로 ${DEPLOY_ID:-새} 배포를 보여 주지 않음 (마지막 응답 ${status:-없음})$(curl_err)"
     # 새 배포를 못 받았으면 아래 검사는 옛 배포나 오류 응답을 보게 되므로 하지 않는다
     echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"; exit 1
   fi
-  sleep $((left < 15 ? left : 15))
+  : > "$work/h.txt"; : > "$work/index.html"
+  status="$(curl -sS --max-time $((left < 15 ? left : 15)) -D "$work/h.txt" -o "$work/index.html" -w '%{http_code}' "$base/" 2>"$work/err.txt")" || status=000
+  if [ "$status" = 200 ] && { [ -z "${DEPLOY_ID:-}" ] || grep -qF "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; }; then break; fi
+  left=$((deadline - SECONDS))
+  [ "$left" -le 0 ] || sleep $((left < 15 ? left : 15))
 done
 echo "사이트 응답 $status, 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
 
 grep -qi '^content-type: *text/html' "$work/h.txt" || bad "index.html Content-Type이 text/html이 아님: $(grep -i '^content-type' "$work/h.txt")"
 # Cache-Control 값을 쉼표로 나눠 지시자 이름이 정확히 no-cache인 것이 있는지 본다 (앞뒤 공백·탭은 지움. x-no-cache 같은 값은 인정하지 않음)
-grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d ' \t\r' | grep -qix 'no-cache' \
+grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qix 'no-cache' \
   || bad "index.html Cache-Control에 no-cache가 없음: $(grep -i '^cache-control' "$work/h.txt")"
 
 # script src·link href 중 /assets/로 시작하는 참조 (태그가 여러 줄일 수 있어 줄바꿈을 없앤 뒤 뽑는다)
@@ -52,16 +53,17 @@ grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d ' \
 grep -qE '\.js$' "$work/refs.txt" || bad "index.html에서 /assets/ JS 참조를 찾지 못함"
 while read -r path; do
   read -r code type < <(probe "$base$path")
+  label=''
   case "$path" in
     *.js) want='javascript' ;;
     *.css) want='text/css' ;;
     *.webp) want='image/webp' ;;
-    *) want='.' ;;   # 확장자를 모르면 Content-Type이 비어 있지 않은지만 본다
+    *) want='.'; label='Content-Type 있음' ;;   # 확장자를 모르면 Content-Type이 비어 있지 않은지만 본다
   esac
   if [ "$code" = 200 ] && grep -qi "$want" <<< "$type" && ! grep -qi 'text/html' <<< "$type"; then
     echo "정상: $path $code $type"
   else
-    bad "$path 응답 $code $type (기대: 200 $want, HTML 아님)$(curl_err)"
+    bad "$path 응답 $code $type (기대: 200 ${label:-$want}, HTML 아님)$(curl_err)"
   fi
 done < "$work/refs.txt"
 
