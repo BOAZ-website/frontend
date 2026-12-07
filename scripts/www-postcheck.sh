@@ -12,21 +12,30 @@ bad() { echo "::error::$*"; fail=1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# 상태 코드와 Content-Type을 "200 text/html" 형태로 출력한다 (연결 실패는 000)
-probe() { curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code} %{content_type}\n' "$1" 2>/dev/null || echo "000 -"; }
+# 상태 코드와 Content-Type을 "200 text/html" 형태로 출력한다.
+# curl이 실패하면(본문 도중 연결 끊김 포함) 이미 받은 헤더 값을 버리고 "000 -"만 출력한다
+probe() {
+  local out
+  if out="$(curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code} %{content_type}' "$1" 2>/dev/null)"; then echo "$out"; else echo "000 -"; fi
+}
 
 # 아래 헤더·본문 검사는 마지막 시도의 응답 하나로 한다 (200이 아닌 응답의 본문·헤더로 통과하지 않게)
-for i in $(seq 20); do
+# 횟수가 아니라 경과 시간으로 5분을 센다. 요청 하나가 15초를 넘지 않으므로 마감을 넘겨도 15초 이내다
+deadline=$((SECONDS + 300))
+while :; do
   : > "$work/h.txt"; : > "$work/index.html"
-  status="$(curl -sS --max-time 15 --retry 2 -D "$work/h.txt" -o "$work/index.html" -w '%{http_code}' "$base/" 2>/dev/null)" || status=000
+  status="$(curl -sS --max-time 15 -D "$work/h.txt" -o "$work/index.html" -w '%{http_code}' "$base/" 2>/dev/null)" || status=000
   if [ "$status" = 200 ] && { [ -z "${DEPLOY_ID:-}" ] || grep -q "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; }; then break; fi
-  if [ "$i" -eq 20 ]; then bad "5분이 지나도 사이트 index.html이 200으로 ${DEPLOY_ID:-새} 배포를 보여 주지 않음 (마지막 응답 $status)"; break; fi
-  sleep 15
+  left=$((deadline - SECONDS))
+  if [ "$left" -le 0 ]; then bad "5분이 지나도 사이트 index.html이 200으로 ${DEPLOY_ID:-새} 배포를 보여 주지 않음 (마지막 응답 $status)"; break; fi
+  sleep $((left < 15 ? left : 15))
 done
 echo "사이트 응답 $status, 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
 
 grep -qi '^content-type: *text/html' "$work/h.txt" || bad "index.html Content-Type이 text/html이 아님: $(grep -i '^content-type' "$work/h.txt")"
-grep -qi '^cache-control:.*no-cache' "$work/h.txt" || bad "index.html Cache-Control이 no-cache가 아님: $(grep -i '^cache-control' "$work/h.txt")"
+# Cache-Control 값을 쉼표로 나눠 지시자 이름이 정확히 no-cache인 것이 있는지 본다 (x-no-cache 같은 값은 인정하지 않음)
+grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d ' \r' | grep -qix 'no-cache' \
+  || bad "index.html Cache-Control에 no-cache가 없음: $(grep -i '^cache-control' "$work/h.txt")"
 
 # script src·link href 중 /assets/로 시작하는 참조 (태그가 여러 줄일 수 있어 줄바꿈을 없앤 뒤 뽑는다)
 tr '\n' ' ' < "$work/index.html" | grep -oE '(src|href)="/assets/[^"]+"' | cut -d'"' -f2 | sort -u > "$work/refs.txt"
@@ -49,10 +58,10 @@ done < "$work/refs.txt"
 # 없는 /assets/ 파일: 4xx이고 HTML이 아니어야 옛 chunk를 요청한 브라우저가 HTML을 JS로 받지 않는다.
 # 지금 사이트는 오류 응답을 index.html(200 text/html)로 바꿔 보내므로, 이 동작을 고치기 전까지 경고만 낸다
 read -r code type < <(probe "$base/assets/postcheck-missing-$RANDOM$RANDOM.js")
-if [ "$code" != 200 ] && ! grep -qi 'text/html' <<< "$type"; then
+if [[ "$code" == 4?? ]] && ! grep -qi 'text/html' <<< "$type"; then
   echo "정상: 없는 /assets/ 파일 응답 $code $type"
 else
-  echo "::warning::없는 /assets/ 파일이 $code $type 로 응답함 (옛 chunk를 요청한 브라우저가 HTML을 받음)"
+  echo "::warning::없는 /assets/ 파일이 $code $type 로 응답함 (기대: 4xx, HTML 아님. 200 HTML이면 옛 chunk를 요청한 브라우저가 HTML을 받음)"
 fi
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
