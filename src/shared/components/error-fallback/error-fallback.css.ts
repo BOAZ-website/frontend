@@ -17,6 +17,14 @@ export const container = style({
   backgroundColor: themeVars.color.grayscale.black,
 });
 
+// 알림 영역(제목·설명)도 바깥과 같은 간격으로 쌓는다
+export const message = style({
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  gap: '2.4rem',
+});
+
 export const title = style({
   ...typography.h3_bd_28,
   color: themeVars.color.grayscale.white,
