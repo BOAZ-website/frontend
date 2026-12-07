@@ -15,13 +15,15 @@ trap 'rm -rf "$work"' EXIT
 # 상태 코드와 Content-Type을 "200 text/html" 형태로 출력한다 (연결 실패는 000)
 probe() { curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code} %{content_type}\n' "$1" 2>/dev/null || echo "000 -"; }
 
+# 아래 헤더·본문 검사는 마지막 시도의 응답 하나로 한다 (200이 아닌 응답의 본문·헤더로 통과하지 않게)
 for i in $(seq 20); do
-  curl -sS --max-time 15 --retry 2 -D "$work/h.txt" -o "$work/index.html" "$base/" || true
-  if [ -z "${DEPLOY_ID:-}" ] || grep -q "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; then break; fi
-  if [ "$i" -eq 20 ]; then bad "5분이 지나도 사이트 index.html이 $DEPLOY_ID 배포로 바뀌지 않음"; break; fi
+  : > "$work/h.txt"; : > "$work/index.html"
+  status="$(curl -sS --max-time 15 --retry 2 -D "$work/h.txt" -o "$work/index.html" -w '%{http_code}' "$base/" 2>/dev/null)" || status=000
+  if [ "$status" = 200 ] && { [ -z "${DEPLOY_ID:-}" ] || grep -q "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; }; then break; fi
+  if [ "$i" -eq 20 ]; then bad "5분이 지나도 사이트 index.html이 200으로 ${DEPLOY_ID:-새} 배포를 보여 주지 않음 (마지막 응답 $status)"; break; fi
   sleep 15
 done
-echo "사이트 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
+echo "사이트 응답 $status, 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
 
 grep -qi '^content-type: *text/html' "$work/h.txt" || bad "index.html Content-Type이 text/html이 아님: $(grep -i '^content-type' "$work/h.txt")"
 grep -qi '^cache-control:.*no-cache' "$work/h.txt" || bad "index.html Cache-Control이 no-cache가 아님: $(grep -i '^cache-control' "$work/h.txt")"
