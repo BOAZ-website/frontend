@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# www 배포 뒤 실제 사이트 응답 점검 (deploy-www.yml에서 실행, 로컬에서도 실행 가능)
+#   DEPLOY_ID가 있으면 사이트 index.html의 boaz-deploy 값이 그 배포로 바뀔 때까지 최대 5분 기다린다
+#   (CloudFront 무효화 완료를 기다리는 권한 없이 확인하기 위함)
+# 점검: index.html no-cache, index.html이 참조하는 /assets/ 파일의 200과 MIME, 없는 /assets/ 파일 응답
+# 하나라도 틀리면 실패로 끝난다. 배포는 이미 끝난 상태이므로 되돌릴지는 사람이 판단한다(Rollback WWW)
+set -uo pipefail
+base="${SITE_URL:-https://www.bigdataboaz.com}"
+base="${base%/}"
+fail=0
+bad() { echo "::error::$*"; fail=1; }
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# 상태 코드와 Content-Type을 "200 text/html" 형태로 출력한다 (연결 실패는 000)
+probe() { curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code} %{content_type}\n' "$1" 2>/dev/null || echo "000 -"; }
+
+for i in $(seq 20); do
+  curl -sS --max-time 15 --retry 2 -D "$work/h.txt" -o "$work/index.html" "$base/" || true
+  if [ -z "${DEPLOY_ID:-}" ] || grep -q "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; then break; fi
+  if [ "$i" -eq 20 ]; then bad "5분이 지나도 사이트 index.html이 $DEPLOY_ID 배포로 바뀌지 않음"; break; fi
+  sleep 15
+done
+echo "사이트 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
+
+grep -qi '^content-type: *text/html' "$work/h.txt" || bad "index.html Content-Type이 text/html이 아님: $(grep -i '^content-type' "$work/h.txt")"
+grep -qi '^cache-control:.*no-cache' "$work/h.txt" || bad "index.html Cache-Control이 no-cache가 아님: $(grep -i '^cache-control' "$work/h.txt")"
+
+# script src·link href 중 /assets/로 시작하는 참조 (태그가 여러 줄일 수 있어 줄바꿈을 없앤 뒤 뽑는다)
+tr '\n' ' ' < "$work/index.html" | grep -oE '(src|href)="/assets/[^"]+"' | cut -d'"' -f2 | sort -u > "$work/refs.txt"
+grep -qE '\.js$' "$work/refs.txt" || bad "index.html에서 /assets/ JS 참조를 찾지 못함"
+while read -r path; do
+  read -r code type < <(probe "$base$path")
+  case "$path" in
+    *.js) want='javascript' ;;
+    *.css) want='text/css' ;;
+    *.webp) want='image/webp' ;;
+    *) want='' ;;
+  esac
+  if [ "$code" = 200 ] && grep -qi "$want" <<< "$type" && ! grep -qi 'text/html' <<< "$type"; then
+    echo "정상: $path $code $type"
+  else
+    bad "$path 응답 $code $type (기대: 200 ${want:-HTML 아님})"
+  fi
+done < "$work/refs.txt"
+
+# 없는 /assets/ 파일: 4xx이고 HTML이 아니어야 옛 chunk를 요청한 브라우저가 HTML을 JS로 받지 않는다.
+# 지금 사이트는 오류 응답을 index.html(200 text/html)로 바꿔 보내므로, 이 동작을 고치기 전까지 경고만 낸다
+read -r code type < <(probe "$base/assets/postcheck-missing-$RANDOM$RANDOM.js")
+if [ "$code" != 200 ] && ! grep -qi 'text/html' <<< "$type"; then
+  echo "정상: 없는 /assets/ 파일 응답 $code $type"
+else
+  echo "::warning::없는 /assets/ 파일이 $code $type 로 응답함 (옛 chunk를 요청한 브라우저가 HTML을 받음)"
+fi
+
+[ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
+exit "$fail"
