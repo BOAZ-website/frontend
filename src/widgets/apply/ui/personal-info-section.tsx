@@ -54,6 +54,23 @@ const FieldError = ({
     </p>
   ) : null;
 
+// 드롭다운 여러 칸이 한 줄인 항목: 첫 번째 빈 칸 아래에만 오류를 표시함
+const RowFieldError = ({ show, emptyColumns }: { show: boolean; emptyColumns: boolean[] }) => {
+  const firstEmpty = emptyColumns.indexOf(true);
+  if (!show || firstEmpty === -1) {
+    return null;
+  }
+  return (
+    <div className={styles.row}>
+      {emptyColumns.map((_, i) => (
+        <div key={i} className={styles.dropdownWrapper}>
+          <FieldError show={i === firstEmpty} />
+        </div>
+      ))}
+    </div>
+  );
+};
+
 interface PersonalInfoSectionProps {
   formContext: ReturnType<typeof usePersonalInfoForm>;
   onNext: (track: Track) => void;
@@ -64,6 +81,8 @@ interface PersonalInfoSectionProps {
   interviewDescription?: string;
   /** 지원 중인 모집 공고의 기수. 부문 표시 이름을 정한다. */
   term?: number;
+  /** true면 처음 열 때부터 필수 오류를 표시한다(제출 직전 검사에 걸려 돌아온 경우). */
+  showErrorsOnMount?: boolean;
 }
 
 const PersonalInfoSection = ({
@@ -75,13 +94,14 @@ const PersonalInfoSection = ({
   onInterviewAnswerChange,
   interviewDescription,
   term,
+  showErrorsOnMount = false,
 }: PersonalInfoSectionProps) => {
   const { form, setField, addDegree, setDegree, removeDegree } = formContext;
   const trackOptions = TRACKS.map((track) => ({
     label: getTrackFullLabel(track, term),
     value: track,
   }));
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(showErrorsOnMount);
   const [emailTouched, setEmailTouched] = useState(false);
   const [phoneTouched, setPhoneTouched] = useState(false);
 
@@ -151,6 +171,8 @@ const PersonalInfoSection = ({
       !form.birthYear ||
       !form.birthMonth ||
       !form.birthDay ||
+      !form.graduationYear ||
+      !form.graduationMonth ||
       form.militaryStatus === null ||
       form.gradSchoolPlan === null ||
       !form.academicGrade ||
@@ -224,7 +246,10 @@ const PersonalInfoSection = ({
               />
             </div>
           </div>
-          <FieldError show={submitted && (!form.birthYear || !form.birthMonth || !form.birthDay)} />
+          <RowFieldError
+            show={submitted}
+            emptyColumns={[!form.birthYear, !form.birthMonth, !form.birthDay]}
+          />
         </div>
       </section>
 
@@ -341,7 +366,7 @@ const PersonalInfoSection = ({
               />
             </div>
           </div>
-          <FieldError show={submitted && (!form.academicGrade || !form.semester)} />
+          <RowFieldError show={submitted} emptyColumns={[!form.academicGrade, !form.semester]} />
         </div>
       </section>
 
@@ -369,7 +394,10 @@ const PersonalInfoSection = ({
               />
             </div>
           </div>
-          <FieldError show={submitted && (!form.graduationYear || !form.graduationMonth)} />
+          <RowFieldError
+            show={submitted}
+            emptyColumns={[!form.graduationYear, !form.graduationMonth]}
+          />
         </div>
       </section>
 
