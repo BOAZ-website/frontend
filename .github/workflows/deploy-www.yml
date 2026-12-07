@@ -21,7 +21,7 @@ jobs:
     name: Build & Deploy to S3
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 35   # 잠금 대기 최대 26분 + 배포. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
+    timeout-minutes: 42   # 잠금 대기 최대 26분 + 빌드·배포 + 점검 최대 7분. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
     permissions:
       id-token: write
       contents: read
@@ -174,6 +174,12 @@ jobs:
           aws cloudfront create-invalidation --distribution-id "$CF_DIST_ID" --paths "/*"
           printf '%s\n' "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/live.txt"
           aws s3 rm "s3://$BUCKET/_deploys/pending.txt"
+
+      # 실제 사이트에서 새 index.html, 캐시 헤더, 참조 파일 200·MIME, 없는 파일 응답을 확인한다 (#241).
+      # 실패하면 job이 실패하고 아래 정리 step은 건너뛴다(옛 해시 파일을 남겨 둔다). 되돌릴지는 사람이 판단한다
+      - name: Post-deploy check
+        timeout-minutes: 7   # index.html 대기 최대 5분 15초 + 참조 파일 점검
+        run: scripts/www-postcheck.sh
 
       # 최근 KEEP_COUNT개, KEEP_DAYS일 안의 배포, 지금 배포(live)·그 직전(prev)·진행 중(pending)이 쓰는 해시 파일은 남긴다.
       # 배포는 이미 끝났으므로 실패해도 배포는 실패시키지 않고 경고로 남긴다 (파일이 남는 쪽으로 멈춤).

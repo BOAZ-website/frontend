@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# www 배포 뒤 실제 사이트 응답 점검 (deploy-www.yml에서 실행, 로컬에서도 실행 가능)
+#   DEPLOY_ID가 있으면 사이트 index.html의 boaz-deploy 값이 그 배포로 바뀔 때까지 최대 5분 기다린다
+#   (CloudFront 무효화 완료를 기다리는 권한 없이 확인하기 위함)
+# 점검: index.html no-cache, index.html이 참조하는 /assets/ 파일의 200과 MIME, 없는 /assets/ 파일 응답
+#   DEPLOY_ID가 있으면(워크플로에서 방금 올린 dist가 있으면) dist/assets의 지연 로딩 chunk까지 본다
+# 하나라도 틀리면 실패로 끝난다. 배포는 이미 끝난 상태이므로 되돌릴지는 사람이 판단한다(Rollback WWW)
+set -uo pipefail
+base="${SITE_URL:-https://www.bigdataboaz.com}"
+base="${base%/}"
+fail=0
+bad() { echo "::error::$*"; fail=1; }
+work="$(mktemp -d)" || exit 1
+trap 'rm -rf "$work"' EXIT
+
+# 상태 코드와 Content-Type을 "200 text/html" 형태로 출력한다.
+# curl이 실패하면(본문 도중 연결 끊김 포함) 이미 받은 헤더 값을 버리고 "000 -"만 출력한다. curl 오류는 $work/err.txt에 남는다
+probe() {
+  local out
+  if out="$(curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code} %{content_type}' "$1" 2>"$work/err.txt")"; then echo "$out"; else echo "000 -"; fi
+}
+# 마지막 curl 오류(DNS·TLS·시간 초과 등)를 실패 메시지에 붙이기 위해 출력한다
+curl_err() { [ -s "$work/err.txt" ] && echo " ($(tr '\n' ' ' < "$work/err.txt"))"; }
+
+# 아래 헤더·본문 검사는 마지막 시도의 응답 하나로 한다 (200이 아닌 응답의 본문·헤더로 통과하지 않게)
+# 횟수가 아니라 경과 시간으로 5분을 센다. 요청마다 남은 시간을 넘지 않게 --max-time을 줄여 5분을 넘기지 않는다
+deadline=$((SECONDS + 300))
+while :; do
+  left=$((deadline - SECONDS))
+  if [ "$left" -le 0 ]; then bad "5분이 지나도 사이트 index.html이 200으로 ${DEPLOY_ID:-새} 배포를 보여 주지 않음 (마지막 응답 ${status:-없음})$(curl_err)"
+    # 새 배포를 못 받았으면 아래 검사는 옛 배포나 오류 응답을 보게 되므로 하지 않는다
+    echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"; exit 1
+  fi
+  : > "$work/h.txt"; : > "$work/index.html"
+  status="$(curl -sS --max-time $((left < 15 ? left : 15)) -D "$work/h.txt" -o "$work/index.html" -w '%{http_code}' "$base/" 2>"$work/err.txt")" || status=000
+  if [ "$status" = 200 ] && { [ -z "${DEPLOY_ID:-}" ] || grep -qF "name=\"boaz-deploy\" content=\"$DEPLOY_ID\"" "$work/index.html"; }; then break; fi
+  left=$((deadline - SECONDS))
+  [ "$left" -le 0 ] || sleep $((left < 15 ? left : 15))
+done
+echo "사이트 응답 $status, 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
+
+grep -qi '^content-type: *text/html' "$work/h.txt" || bad "index.html Content-Type이 text/html이 아님: $(grep -i '^content-type' "$work/h.txt")"
+# Cache-Control 값을 쉼표로 나눠 지시자 이름이 정확히 no-cache인 것이 있는지 본다 (앞뒤 공백·탭은 지움. x-no-cache 같은 값은 인정하지 않음)
+grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qix 'no-cache' \
+  || bad "index.html Cache-Control에 no-cache가 없음: $(grep -i '^cache-control' "$work/h.txt")"
+
+# script src·link href 중 /assets/로 시작하는 참조 (태그가 여러 줄일 수 있어 줄바꿈을 없앤 뒤 뽑는다)
+# 페이지는 lazy import로 불러오므로 index.html에는 진입점만 있다. 워크플로에서는 방금 올린 dist/assets 목록을 더한다
+#   (로컬의 dist는 운영본과 다를 수 있어 DEPLOY_ID가 있을 때만)
+{ tr '\n' ' ' < "$work/index.html" | grep -oE '(src|href)="/assets/[^"]+"' | cut -d'"' -f2
+  if [ -n "${DEPLOY_ID:-}" ] && [ -d dist/assets ]; then (cd dist && find assets -maxdepth 1 -type f | sed 's|^|/|'); fi
+} | sort -u > "$work/refs.txt"
+grep -qE '\.js$' "$work/refs.txt" || bad "index.html에서 /assets/ JS 참조를 찾지 못함"
+while read -r path; do
+  read -r code type < <(probe "$base$path")
+  label=''
+  case "$path" in
+    *.js) want='javascript' ;;
+    *.css) want='text/css' ;;
+    *.webp) want='image/webp' ;;
+    *) want='.'; label='Content-Type 있음' ;;   # 확장자를 모르면 Content-Type이 비어 있지 않은지만 본다
+  esac
+  if [ "$code" = 200 ] && grep -qi "$want" <<< "$type" && ! grep -qi 'text/html' <<< "$type"; then
+    echo "정상: $path $code $type"
+  else
+    bad "$path 응답 $code $type (기대: 200 ${label:-$want}, HTML 아님)$(curl_err)"
+  fi
+done < "$work/refs.txt"
+
+# 없는 /assets/ 파일: 4xx이고 HTML이 아니어야 옛 chunk를 요청한 브라우저가 HTML을 JS로 받지 않는다.
+# 11-29~30 장애 때는 index.html(200 text/html)로 응답했다. 2026-12-08 기준 403 application/xml로 응답하지만
+# CloudFront 오류 응답 설정 변경(product-infra#160)이 끝나기 전까지는 경고만 낸다. 끝나면 bad로 올린다
+read -r code type < <(probe "$base/assets/postcheck-missing-$RANDOM$RANDOM.js")
+if [[ "$code" == 4?? ]] && ! grep -qi 'text/html' <<< "$type"; then
+  echo "정상: 없는 /assets/ 파일 응답 $code $type"
+else
+  echo "::warning::없는 /assets/ 파일이 $code $type 로 응답함 (기대: 4xx, HTML 아님. 200 HTML이면 옛 chunk를 요청한 브라우저가 HTML을 받음)"
+fi
+
+[ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
+exit "$fail"
