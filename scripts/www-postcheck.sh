@@ -33,8 +33,8 @@ done
 echo "사이트 응답 $status, 배포 ID: $(grep -o 'name="boaz-deploy" content="[^"]*"' "$work/index.html" | cut -d'"' -f4)"
 
 grep -qi '^content-type: *text/html' "$work/h.txt" || bad "index.html Content-Type이 text/html이 아님: $(grep -i '^content-type' "$work/h.txt")"
-# Cache-Control 값을 쉼표로 나눠 지시자 이름이 정확히 no-cache인 것이 있는지 본다 (x-no-cache 같은 값은 인정하지 않음)
-grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d ' \r' | grep -qix 'no-cache' \
+# Cache-Control 값을 쉼표로 나눠 지시자 이름이 정확히 no-cache인 것이 있는지 본다 (앞뒤 공백·탭은 지움. x-no-cache 같은 값은 인정하지 않음)
+grep -i '^cache-control:' "$work/h.txt" | cut -d: -f2- | tr ',' '\n' | tr -d ' \t\r' | grep -qix 'no-cache' \
   || bad "index.html Cache-Control에 no-cache가 없음: $(grep -i '^cache-control' "$work/h.txt")"
 
 # script src·link href 중 /assets/로 시작하는 참조 (태그가 여러 줄일 수 있어 줄바꿈을 없앤 뒤 뽑는다)
