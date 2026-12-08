@@ -8,9 +8,11 @@ set -euo pipefail
 # 재실행(Re-run)은 run id가 같으므로 시도 번호까지 붙여 실행 시도마다 다른 본문(=다른 ETag)을 쓴다
 LOCK_TOKEN="$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}"
 KEY="_deploys/lock"
-TRIES="${LOCK_TRIES:-156}"       # 156회 x 10초 = 26분 대기 (죽은 실행의 잠금이 STALE로 풀릴 때까지 기다려도 잡 제한 35분 안에 끝난다)
+TRIES="${LOCK_TRIES:-156}"       # 156회 x 10초 = 26분 대기
 WAIT="${LOCK_WAIT:-10}"
-STALE="${LOCK_STALE_SECONDS:-1500}"   # 25분. 정상 실행은 이보다 오래 걸리지 않는다. 이보다 오래된 잠금은 죽은 실행으로 보고 넘겨받는다
+# 45분. 잠금을 쥔 실행은 잡 제한 시간(배포 42분, 롤백 35분) 안에 반드시 끝나므로, 이보다 오래된 잠금만 죽은 실행으로 보고 넘겨받는다.
+# 실행 중인 잠금을 넘겨받지 않는 것이 우선이라, 대기(26분)보다 길다. 죽은 잠금이 덜 오래됐으면 대기 끝에 멈추고, 재실행하거나 수동으로 지운다
+STALE="${LOCK_STALE_SECONDS:-2700}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -66,21 +68,26 @@ acquire() {
     fi
     echo "다른 실행이 잠금 보유 중 ($i/$TRIES), ${WAIT}초 뒤 다시 시도"; sleep "$WAIT"
   done
-  echo "::error::잠금을 얻지 못해 멈춥니다"; exit 1
+  echo "::error::잠금을 얻지 못해 멈춥니다. 보유 중인 실행이 끝난 뒤 재실행하세요. 보유 실행이 이미 끝났는데 잠금이 남았다면 _deploys/lock을 확인하고 지운 뒤 재실행하세요"; exit 1
 }
 
-# 내 잠금일 때만 지운다. ponytail: 읽기와 삭제 사이는 원자적이지 않다. 30분 이상 걸린 실행이 아니면 문제없다
+# 내 잠금일 때만 지운다. 읽은 응답의 ETag로 조건부 삭제하므로, 읽은 뒤 다른 실행이 넘겨받았으면 지우지 않는다
 release() {
-  local out
-  if ! out="$(aws s3api get-object --bucket "$BUCKET" --key "$KEY" "$TMP/held" 2>&1)"; then
-    if grep -Eq '404|NoSuchKey' <<< "$out"; then echo "잠금 없음"; return 0; fi
-    echo "::error::잠금 읽기 실패: $out"; exit 1
+  local out etag
+  if ! etag="$(aws s3api get-object --bucket "$BUCKET" --key "$KEY" "$TMP/held" --query ETag --output text 2>&1)"; then
+    if grep -Eq '404|NoSuchKey' <<< "$etag"; then echo "잠금 없음"; return 0; fi
+    echo "::error::잠금 읽기 실패: $etag"; exit 1
   fi
-  if [ "$(cat "$TMP/held")" = "$LOCK_TOKEN" ]; then
-    aws s3api delete-object --bucket "$BUCKET" --key "$KEY" > /dev/null
+  if [ "$(cat "$TMP/held")" != "$LOCK_TOKEN" ]; then
+    echo "잠금이 내 것이 아니라 그대로 둡니다 (보유: $(cat "$TMP/held"))"; return 0
+  fi
+  if out="$(aws s3api delete-object --bucket "$BUCKET" --key "$KEY" --if-match "$etag" 2>&1)"; then
     echo "잠금 해제"
+  elif is_precondition "$out" || grep -Eq '404|NoSuchKey' <<< "$out"; then
+    # 소유권이 바뀌었거나 이미 지워졌다. 다시 시도하면 남의 잠금을 지울 수 있으므로 그대로 둔다
+    echo "::warning::읽은 뒤 잠금이 바뀌어 지우지 않습니다: $out"
   else
-    echo "잠금이 내 것이 아니라 그대로 둡니다 (보유: $(cat "$TMP/held"))"
+    echo "::error::잠금 해제 실패: $out"; exit 1
   fi
 }
 

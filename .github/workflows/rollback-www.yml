@@ -25,7 +25,7 @@ jobs:
     name: Restore previous deploy
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 35   # 잠금 대기 최대 26분 + 복원. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
+    timeout-minutes: 35   # 잠금 대기 최대 26분 + 복원. 잠금 만료(STALE 45분)는 이 값보다 길어야 한다 (scripts/www-lock.sh)
     permissions:
       id-token: write
       contents: read
@@ -48,7 +48,7 @@ jobs:
         run: scripts/www-lock.sh acquire
 
       # 아무것도 지우지 않는다. 순서: 기록 → pending → 해시 파일 확인 → 해시 없는 파일 → index.html → 무효화 → live → pending 삭제.
-      # 기록(_deploys/rollbacks/<run id>.txt)에 from/to를 남기므로, 도중에 멈춘 실행은 "Re-run"으로 같은 대상으로 이어서 끝낼 수 있다.
+      # 기록(_deploys/rollbacks/<run id>.txt)에 from/to/pending을 남기므로, 도중에 멈춘 실행은 "Re-run"으로 같은 대상으로 이어서 끝낼 수 있다.
       # 사본에서 index.html, manifest.txt, prev.txt(기록용)는 루트로 복사하지 않는다.
       # s3 sync는 크기와 시각만 비교해 같은 크기의 파일을 건너뛸 수 있으므로 cp로 덮어쓴다.
       - name: Restore from _deploys
@@ -76,11 +76,14 @@ jobs:
           REC_BODY="$(read_key "$REC")"
           if [ -n "$REC_BODY" ]; then
             from="$(sed -n 's/^from=//p' <<< "$REC_BODY")"; to="$(sed -n 's/^to=//p' <<< "$REC_BODY")"
+            rec_pending="$(sed -n 's/^pending=//p' <<< "$REC_BODY")"
             echo "이전 시도 기록 재사용: $from → $to"
-            # 재실행 보호: 아직 전환 전(live == from)이거나 이미 전환됨(live == to)일 때만 이어간다.
-            # 그 사이 다른 배포/롤백이 있었다면 옛 대상으로 덮어쓰면 안 된다
-            if [ "$LIVE" != "$from" ] && [ "$LIVE" != "$to" ]; then
-              echo "::error::이 롤백 이후 다른 전환이 있었음 (현재 live=${LIVE:-없음}, 기록 from=${from:-없음} to=$to). 새 롤백 실행으로 대상을 고르세요"; exit 1
+            # 재실행 보호: 아직 전환 전(live == from)이거나 이미 전환됨(live == to)이고,
+            # pending이 없거나 이 롤백의 것(to)이거나 처음 실행 때 이미 있던 것일 때만 이어간다.
+            # 그 사이 다른 배포/롤백이 끝났거나(live 바뀜) 도중에 멈췄다면(새 pending) 옛 대상으로 덮어쓰면 안 된다
+            if { [ "$LIVE" != "$from" ] && [ "$LIVE" != "$to" ]; } \
+              || { [ -n "$PENDING" ] && [ "$PENDING" != "$to" ] && [ "$PENDING" != "$rec_pending" ]; }; then
+              echo "::error::이 롤백 이후 다른 전환이 있었음 (현재 live=${LIVE:-없음} pending=${PENDING:-없음}, 기록 from=${from:-없음} to=$to). 새 롤백 실행으로 대상을 고르세요"; exit 1
             fi
           else
             from="$LIVE"
@@ -102,7 +105,7 @@ jobs:
             # 그 배포의 기록이 끝났는지(manifest.txt) 확인한 뒤에만 기록을 남긴다
             aws s3api head-object --bucket "$BUCKET" --key "_deploys/$to/manifest.txt" > /dev/null \
               || { echo "::error::_deploys/$to 에 끝난 배포 기록(manifest.txt)이 없습니다"; aws s3 ls "s3://$BUCKET/_deploys/" | awk '{ print $2 }' | tr '\n' ' ' || true; exit 1; }
-            printf 'from=%s\nto=%s\n' "$from" "$to" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
+            printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
           fi
           echo "$to" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $to"; exit 1; }
           echo "현재: ${from:-없음} → 되돌릴 배포: $to"
