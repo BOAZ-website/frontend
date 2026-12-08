@@ -68,13 +68,13 @@ while read -r path; do
 done < "$work/refs.txt"
 
 # 없는 /assets/ 파일: 4xx이고 HTML이 아니어야 옛 chunk를 요청한 브라우저가 HTML을 JS로 받지 않는다.
-# 11-29~30 장애 때는 index.html(200 text/html)로 응답했다. 2026-12-08 기준 403 application/xml로 응답하지만
-# CloudFront 오류 응답 설정 변경(product-infra#160)이 끝나기 전까지는 경고만 낸다. 끝나면 bad로 올린다
+# 11-29~30 장애 때는 index.html(200 text/html)로 응답했다. 2026-12-07 CloudFront 오류 응답 대체를 없앤 뒤(product-infra#160)
+# S3 원본이 403 application/xml로 응답한다. 다시 200 HTML로 바뀌면 실패로 본다
 read -r code type < <(probe "$base/assets/postcheck-missing-$RANDOM$RANDOM.js")
 if [[ "$code" == 4?? ]] && ! grep -qi 'text/html' <<< "$type"; then
   echo "정상: 없는 /assets/ 파일 응답 $code $type"
 else
-  echo "::warning::없는 /assets/ 파일이 $code $type 로 응답함 (기대: 4xx, HTML 아님. 200 HTML이면 옛 chunk를 요청한 브라우저가 HTML을 받음)"
+  bad "없는 /assets/ 파일 응답 $code $type (기대: 4xx, HTML 아님. 200 HTML이면 옛 chunk를 요청한 브라우저가 HTML을 받음)$(curl_err)"
 fi
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
