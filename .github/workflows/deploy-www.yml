@@ -21,7 +21,7 @@ jobs:
     name: Build & Deploy to S3
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 42   # 잠금 대기 최대 26분 + 빌드·배포 + 점검 최대 7분. 죽은 실행의 잠금(STALE 25분)을 기다려도 끝낼 수 있어야 한다
+    timeout-minutes: 42   # 잠금 대기 최대 26분 + 빌드·배포 + 점검 최대 7분. 잠금 만료(STALE 45분)는 이 값보다 길어야 한다 (scripts/www-lock.sh)
     permissions:
       id-token: write
       contents: read
@@ -66,10 +66,11 @@ jobs:
         run: scripts/www-lock.sh acquire
 
       # 상태 기록: _deploys/live.txt = 실제로 전부 전환이 끝난 배포, _deploys/pending.txt = 전환 중인 배포 (끝나면 지움).
-      # 올리는 순서: 덮어쓰기 검사 → 해시 파일 → 배포본 기록 → pending → 해시 없는 공개 파일 → public-sums → index.html → 무효화 → live → pending 삭제.
+      # 올리는 순서: 덮어쓰기 검사 → 해시 파일 → 배포본 기록 → pending → public-sums → 해시 없는 공개 파일 → index.html → 무효화 → live → pending 삭제.
       # live.txt는 index.html까지 바뀐 뒤에만 쓰므로, 도중에 멈춰도 live는 대체로 실제 서비스 버전이고 pending이 남아 중단을 알려 준다.
       # 단 index.html 교체 직후 live 기록 전에 멈추면 실제로는 pending 버전이 서비스 중일 수 있다.
-      #   그래서 새 배포는 pending이 남아 있으면 경고하고, 새 배포의 prev.txt(되돌리기 기본 대상)를 live가 아니라 pending으로 둔다.
+      #   그래서 새 배포는 pending이 남아 있으면 경고하고, 루트 index.html의 배포 ID가 pending과 같을 때만(실제로 서비스된 경우) 새 배포의 prev.txt(되돌리기 기본 대상)를 pending으로 둔다.
+      #   index.html 교체 전에 멈춘 pending은 서비스된 적이 없으므로 prev는 live다.
       #   롤백 기본 대상은 반대로 live다 (pending != live면 live로 복원, rollback-www.yml 참고).
       # 해시 없는 파일(landing.html, assets/images/*)은 URL이 같아 이름이 같은 파일의 내용을 바꾸면 열려 있던 페이지가 새 파일을 받는다.
       # 그래서 지금까지 배포한 적 있는 모든 해시 없는 파일의 sha256 이력(_deploys/public-sums.txt)과 내용이 다르면 막는다
@@ -96,11 +97,14 @@ jobs:
           LIVE_ID="$(read_key live.txt)"
           # 이 방식 도입 전 기록(current.txt)은 live.txt가 없을 때만 읽는다
           [ -n "$LIVE_ID" ] || LIVE_ID="$(read_key current.txt)"
-          # 미완료 전환: pending이 있으면 index.html이 이미 pending 것일 수 있다. 서비스된 적 있는 후보로 보고 prev로 삼는다
+          # 미완료 전환: pending이 있으면 루트 index.html의 배포 ID로 pending이 실제로 서비스됐는지 본다.
+          # 서비스됐으면 pending을, 아니면(index 교체 전에 멈춤, 읽기 실패) live를 prev로 삼는다
           PENDING_ID="$(read_key pending.txt)"
-          PREV_ID="${PENDING_ID:-$LIVE_ID}"
+          PREV_ID="$LIVE_ID"
           if [ -n "$PENDING_ID" ]; then
-            echo "::warning::미완료 전환이 남아 있습니다 (pending=$PENDING_ID, live=${LIVE_ID:-없음}). 서비스 중이었을 수 있어 새 배포의 직전 배포(prev)를 $PENDING_ID 로 기록합니다"
+            SERVED_ID="$( { aws s3 cp "s3://$BUCKET/index.html" - 2> /dev/null || true; } | sed -n 's/.*name="boaz-deploy" content="\([^"]*\)".*/\1/p')"
+            [ "$SERVED_ID" != "$PENDING_ID" ] || PREV_ID="$PENDING_ID"
+            echo "::warning::미완료 전환이 남아 있습니다 (pending=$PENDING_ID, live=${LIVE_ID:-없음}, 루트 index.html=${SERVED_ID:-확인 불가}). 새 배포의 직전 배포(prev)를 ${PREV_ID:-없음} 로 기록합니다"
           fi
           echo "DEPLOY_ID=$DEPLOY_ID" >> "$GITHUB_ENV"
           echo "LIVE_ID=$LIVE_ID" >> "$GITHUB_ENV"
@@ -113,6 +117,8 @@ jobs:
           # 해시 없는 파일 덮어쓰기 검사: 지금까지 올린 모든 해시 없는 파일의 sha256 이력과 비교한다 (ETag/md5는 SSE-KMS·멀티파트에서 틀리므로 쓰지 않는다)
           (cd dist && while read -r name; do sha256sum "$name"; done < ../nonhashed.txt) > local-sums.txt
           read_key public-sums.txt > public-sums.txt
+          # read_key는 끝 줄바꿈을 잃는다. 이어 붙일 때 마지막 줄이 다음 줄과 붙지 않도록 되살린다
+          [ ! -s public-sums.txt ] || echo >> public-sums.txt
           if [ ! -s public-sums.txt ] && [ -n "$LIVE_ID" ]; then
             echo "public-sums.txt가 없어 live($LIVE_ID) 사본에서 만듭니다"
             aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$LIVE_ID/" --query 'Contents[].Key' --output text \
@@ -158,19 +164,20 @@ jobs:
           # 3. 전환 시작 표시
           printf '%s\n' "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
 
-          # 4. 해시 없는 파일 (public/ 복사본, index.html 제외). 위 검사로 기존 파일의 내용은 같다
+          # 4. 이력 갱신: 이번에 없는 경로의 옛 sha256은 그대로 둔다.
+          #    공개 파일보다 먼저 쓴다. 업로드 도중 멈춰도 이미 올라간 파일이 이력에 있어야 다음 배포가 내용 변경을 막는다
+          cat public-sums.txt local-sums.txt | awk '{ m[substr($0, 67)] = $0 } END { for (p in m) print m[p] }' | sort -k2 > merged-sums.txt
+          aws s3 cp merged-sums.txt "s3://$BUCKET/_deploys/public-sums.txt"
+
+          # 5. 해시 없는 파일 (public/ 복사본, index.html 제외). 위 검사로 기존 파일의 내용은 같다
           #    sync는 크기가 같고 루트 쪽이 더 새로우면 건너뛰므로(롤백이 복사한 파일) cp로 항상 덮어쓴다
           aws s3 cp dist "s3://$BUCKET" --recursive --exclude "index.html" --exclude "assets/*" --include "assets/images/*" \
             --cache-control "no-cache"
 
-          # 4-1. 이력 갱신: 이번에 없는 경로의 옛 sha256은 그대로 둔다 (index 교체 전에 쓴다. 이후 실패해도 이력은 실제 올라간 파일을 포함한다)
-          cat public-sums.txt local-sums.txt | awk '{ m[substr($0, 67)] = $0 } END { for (p in m) print m[p] }' | sort -k2 > merged-sums.txt
-          aws s3 cp merged-sums.txt "s3://$BUCKET/_deploys/public-sums.txt"
-
-          # 5. 진입점 교체
+          # 6. 진입점 교체
           aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
 
-          # 6. 캐시 무효화 후 전환 완료 기록
+          # 7. 캐시 무효화 후 전환 완료 기록
           aws cloudfront create-invalidation --distribution-id "$CF_DIST_ID" --paths "/*"
           printf '%s\n' "$DEPLOY_ID" | aws s3 cp - "s3://$BUCKET/_deploys/live.txt"
           aws s3 rm "s3://$BUCKET/_deploys/pending.txt"
