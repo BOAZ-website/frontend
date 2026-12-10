@@ -169,7 +169,7 @@ const AgreementStep = ({ onNext, draftStatus, onRetry, term, brochureUrl }: Agre
 
         {draftStatus === 'error' && (
           <div className={styles.loadError}>
-            <p role="alert">임시저장 내용을 불러오지 못했습니다.</p>
+            <p role="alert">지원서 정보를 불러오지 못했습니다.</p>
             <button type="button" className={styles.retryButton} onClick={onRetry}>
               다시 시도
             </button>
