@@ -22,18 +22,22 @@ const untrackDraftSave = (request: Promise<unknown>) => {
   }
 };
 
-// 진행 중인 임시저장이 끝나기를 기다림. 응답이 없는 요청에 묶이지 않게 상한을 넘으면 그대로 진행함
+// 진행 중인 임시저장이 끝나기를 기다림. 상한을 넘으면 예외를 던짐
+// 그대로 조회하면 저장 전의 예전 초안을 읽어 덮어쓸 수 있어, 조회 실패로 처리해 다시 시도하게 함
 export const waitForPendingDraftSave = async (): Promise<void> => {
   const pending = pendingDraftSave;
   if (!pending) {
     return;
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, DRAFT_WAIT_LIMIT_MS);
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), DRAFT_WAIT_LIMIT_MS);
   });
-  await Promise.race([pending.then(() => undefined), timeout]);
+  const result = await Promise.race([pending.then(() => 'settled' as const), timeout]);
   clearTimeout(timer);
+  if (result === 'timeout') {
+    throw new Error('임시저장 응답 대기 시간 초과');
+  }
 };
 
 interface UsePutDraftParams {
