@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router';
 
-import { DAYS, MONTHS } from '@/widgets/apply/apply-dropdown';
+import { BIRTH_YEARS, DAYS, GRADUATION_YEARS, MONTHS } from '@/widgets/apply/apply-dropdown';
 import { loadLocalDraft } from '@/widgets/apply/model/apply-draft';
 import {
   parseBirthDate,
@@ -16,6 +16,7 @@ import {
   hasValidBirthDate,
   hasValidDates,
   hasValidGraduationDate,
+  keepIfOption,
   usePersonalInfoForm,
 } from '@/widgets/apply/model/use-personal-info-form';
 import { usePutDraft } from '@/widgets/apply/model/use-put-draft';
@@ -107,14 +108,14 @@ const ApplyPage = () => {
       }
       if (d.birth_date) {
         const { birthYear, birthMonth, birthDay } = parseBirthDate(d.birth_date);
-        personalInfo.setField('birthYear', birthYear);
-        personalInfo.setField('birthMonth', birthMonth);
-        personalInfo.setField('birthDay', birthDay);
+        personalInfo.setField('birthYear', keepIfOption(BIRTH_YEARS, birthYear));
+        personalInfo.setField('birthMonth', keepIfOption(MONTHS, birthMonth));
+        personalInfo.setField('birthDay', keepIfOption(DAYS, birthDay));
       }
       if (d.graduation_date) {
         const { graduationYear, graduationMonth } = parseGraduationDate(d.graduation_date);
-        personalInfo.setField('graduationYear', graduationYear);
-        personalInfo.setField('graduationMonth', graduationMonth);
+        personalInfo.setField('graduationYear', keepIfOption(GRADUATION_YEARS, graduationYear));
+        personalInfo.setField('graduationMonth', keepIfOption(MONTHS, graduationMonth));
       }
       if (d.last_semester) {
         const { academicGrade, semester } = parseLastSemester(d.last_semester);
@@ -171,24 +172,21 @@ const ApplyPage = () => {
         personalInfo.setField('gradSchoolPlan', p.gradSchoolPlan);
       }
       if (p.birthYear) {
-        personalInfo.setField('birthYear', p.birthYear);
+        personalInfo.setField('birthYear', keepIfOption(BIRTH_YEARS, p.birthYear));
       }
       // 이전 버전이 저장한 로컬 초안에는 "0월"이 있을 수 있어, 1~12월이 아니면 빈 값으로 넣어 다시 고르게 함
       if (p.birthMonth) {
-        personalInfo.setField('birthMonth', MONTHS.includes(p.birthMonth) ? p.birthMonth : '');
+        personalInfo.setField('birthMonth', keepIfOption(MONTHS, p.birthMonth));
       }
       if (p.birthDay) {
         // 이전 버전이 저장한 로컬 초안에 목록에 없는 일이 있으면 빈 값으로 넣어 다시 고르게 함
-        personalInfo.setField('birthDay', DAYS.includes(p.birthDay) ? p.birthDay : '');
+        personalInfo.setField('birthDay', keepIfOption(DAYS, p.birthDay));
       }
       if (p.graduationYear) {
-        personalInfo.setField('graduationYear', p.graduationYear);
+        personalInfo.setField('graduationYear', keepIfOption(GRADUATION_YEARS, p.graduationYear));
       }
       if (p.graduationMonth) {
-        personalInfo.setField(
-          'graduationMonth',
-          MONTHS.includes(p.graduationMonth) ? p.graduationMonth : ''
-        );
+        personalInfo.setField('graduationMonth', keepIfOption(MONTHS, p.graduationMonth));
       }
       if (p.academicGrade) {
         personalInfo.setField('academicGrade', p.academicGrade);
