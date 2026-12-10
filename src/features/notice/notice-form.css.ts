@@ -1,4 +1,4 @@
-import { style } from '@vanilla-extract/css';
+import { globalStyle, style } from '@vanilla-extract/css';
 
 import { media } from '@/shared/styles/breakpoints';
 
@@ -27,6 +27,13 @@ export const container = style({
   boxSizing: 'border-box',
   overflow: 'hidden',
   borderRadius: '40px',
+  selectors: {
+    // 링이 overflow: hidden에 잘리지 않도록 컨테이너 바깥선에 그림. 흰 배경이라 focus-inverse(#7A64F9, 4.18)
+    '&:has(input:focus-visible)': {
+      outline: `2px solid ${themeVars.color.primary[100]}`,
+      outlineOffset: '2px',
+    },
+  },
   '@media': {
     [media.mobile]: {
       width: '100%',
@@ -37,11 +44,21 @@ export const container = style({
   },
 });
 
+// 보라 버튼은 안쪽에 흰 링(4.18)
+globalStyle(`${container} button:focus-visible`, {
+  outlineColor: themeVars.color.grayscale.white,
+  outlineOffset: '-4px',
+});
+
 export const inputField = style({
   flex: 1,
   backgroundColor: 'transparent',
   color: themeVars.color.grayscale.black,
   ...typography.body4_rg_18,
+
+  ':focus-visible': {
+    outline: 'none',
+  },
 
   '::placeholder': {
     color: themeVars.color.grayscale[400],
