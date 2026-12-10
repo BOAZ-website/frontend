@@ -16,6 +16,7 @@ import { usePersonalInfoForm } from '@/widgets/apply/model/use-personal-info-for
 import { usePutDraft } from '@/widgets/apply/model/use-put-draft';
 import { useSaveDraft } from '@/widgets/apply/model/use-save-draft';
 import { useSubmitApplication } from '@/widgets/apply/model/use-submit-application';
+import type { DraftStatus } from '@/widgets/apply/ui/agreement-step/agreement-step';
 import AgreementStep from '@/widgets/apply/ui/agreement-step/agreement-step';
 import ApplyTitleSection from '@/widgets/apply/ui/apply-title-section';
 import PersonalInfoSection from '@/widgets/apply/ui/personal-info-section';
@@ -65,6 +66,11 @@ const ApplyPage = () => {
     }
 
     if (draftQueryState.state === 'submitted') {
+      return;
+    }
+
+    // 조회에 실패했으면 복원도 자동 저장도 시작하지 않고 재시도를 기다림
+    if (draftQueryState.state === 'error') {
       return;
     }
 
@@ -196,6 +202,13 @@ const ApplyPage = () => {
       }
     }
   }, [draftQueryState, personalInfo, recruitmentId]);
+
+  const draftStatus: DraftStatus =
+    recruitmentId === 0 || draftQueryState.state === 'loading'
+      ? 'loading'
+      : draftQueryState.state === 'error'
+        ? 'error'
+        : 'ready';
 
   const { form } = personalInfo;
   const track = form.track;
@@ -407,8 +420,18 @@ const ApplyPage = () => {
           <AgreementStep
             term={status?.term}
             brochureUrl={recruitment?.brochure_url}
+            draftStatus={draftStatus}
+            onRetry={() => {
+              if (draftQueryState.state === 'error') {
+                draftQueryState.refetch();
+              }
+            }}
+            isRetrying={draftQueryState.state === 'error' && draftQueryState.isRetrying}
             onNext={() => {
-              handleNext();
+              // 조회가 끝나기 전에 넘어가면 불러온 답변이 화면에 반영되지 않고 이후 저장이 덮어씀
+              if (draftStatus === 'ready') {
+                handleNext();
+              }
             }}
           />
         )}
