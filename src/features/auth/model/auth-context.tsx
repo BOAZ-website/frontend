@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { clearAllLocalDrafts } from '@/widgets/apply/model/apply-draft';
 import { tokenStorage } from '@/shared/auth/token-storage';
 
 interface AuthContextValue {
@@ -25,6 +26,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = () => {
+    // 토큰을 지우면 초안 키의 사용자를 알 수 없으므로 먼저 지움
+    clearAllLocalDrafts();
     tokenStorage.remove();
     setIsLoggedIn(false);
   };

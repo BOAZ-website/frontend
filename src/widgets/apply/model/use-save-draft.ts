@@ -20,6 +20,8 @@ export const useSaveDraft = ({
 }: UseSaveDraftParams) => {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedRef = useRef<string>('');
+  // 제출 성공 뒤 대기 중이던 저장이 방금 지운 초안을 다시 쓰지 않게 함
+  const discardedRef = useRef(false);
   const latestRef = useRef({ recruitmentId, personalInfo, answers });
 
   useEffect(() => {
@@ -28,6 +30,9 @@ export const useSaveDraft = ({
 
   const flush = useCallback(() => {
     timerRef.current = null;
+    if (discardedRef.current) {
+      return;
+    }
     const { recruitmentId: id, personalInfo: info, answers: latestAnswers } = latestRef.current;
     const draft = {
       personalInfo: info as unknown as Record<string, unknown>,
@@ -42,6 +47,14 @@ export const useSaveDraft = ({
 
     saveLocalDraft(id, draft);
     lastSavedRef.current = serialized;
+  }, []);
+
+  const discard = useCallback(() => {
+    discardedRef.current = true;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
   }, []);
 
   // 대기 중인 디바운스 저장이 있으면 버리지 않고 즉시 저장함
@@ -87,4 +100,6 @@ export const useSaveDraft = ({
       }
     };
   }, [recruitmentId, personalInfo, answers, enabled, flush]);
+
+  return { discard };
 };

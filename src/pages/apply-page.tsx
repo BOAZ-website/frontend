@@ -3,7 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router';
 
 import { MONTHS } from '@/widgets/apply/apply-dropdown';
-import { loadLocalDraft } from '@/widgets/apply/model/apply-draft';
+import {
+  clearLegacyLocalDrafts,
+  clearLocalDraft,
+  loadLocalDraft,
+} from '@/widgets/apply/model/apply-draft';
 import {
   parseBirthDate,
   parseGraduationDate,
@@ -53,6 +57,10 @@ const ApplyPage = () => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [currentStep]);
 
+  useEffect(() => {
+    clearLegacyLocalDrafts();
+  }, []);
+
   const draftQueryState = useGetDraft(recruitmentId);
   const draftRestoredRef = useRef(false);
 
@@ -65,6 +73,8 @@ const ApplyPage = () => {
     }
 
     if (draftQueryState.state === 'submitted') {
+      // 서버에 제출이 끝난 사람의 로컬 초안은 남겨 둘 이유가 없음
+      clearLocalDraft(recruitmentId);
       return;
     }
 
@@ -260,7 +270,7 @@ const ApplyPage = () => {
     draftRestoredRef.current ||
     (draftQueryState.state !== 'loading' && draftQueryState.state === 'empty');
 
-  useSaveDraft({
+  const { discard: discardLocalDraft } = useSaveDraft({
     recruitmentId,
     personalInfo: form,
     answers,
@@ -279,7 +289,11 @@ const ApplyPage = () => {
     enabled: isRestoredOrEmpty && currentStep > 0,
   });
 
-  const submitMutation = useSubmitApplication(recruitmentId);
+  const submitMutation = useSubmitApplication(recruitmentId, () => {
+    // 제출한 내용이 브라우저에 남지 않게 지움. 대기 중인 저장이 다시 쓰지 못하게 먼저 버림
+    discardLocalDraft();
+    clearLocalDraft(recruitmentId);
+  });
 
   // 면접 가능 시간 질문: COMMON TABLE multiple=true 인 질문을 step 1에 표시
   const interviewQuestion = allQuestions.find(
