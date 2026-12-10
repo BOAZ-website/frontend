@@ -179,5 +179,4 @@ export const navButtonReset = style({
   border: 'none',
   background: 'none',
   font: 'inherit',
-  color: 'inherit',
 });
