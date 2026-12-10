@@ -188,6 +188,7 @@ const QuestionSection = ({
               maxLength={question.limit_length ?? 500}
               value={answers[qId] ?? ''}
               onChange={(e) => onAnswerChange(qId, e.target.value)}
+              readOnly={isSubmitting}
               errorMessage={isEmpty ? '필수 입력 항목입니다.' : undefined}
             />
             {Array.from({ length: extraCount }).map((_, i) => {
@@ -198,13 +199,21 @@ const QuestionSection = ({
                   maxLength={question.limit_length ?? 500}
                   value={answers[extraKey] ?? ''}
                   onChange={(e) => onAnswerChange(extraKey, e.target.value)}
+                  readOnly={isSubmitting}
                 />
               );
             })}
             {isAddable && (
               <div
                 className={styles.addProject}
-                onClick={() => setExtraCounts((prev) => ({ ...prev, [qId]: (prev[qId] ?? 0) + 1 }))}
+                aria-disabled={isSubmitting}
+                onClick={() => {
+                  // 제출 중에 항목을 늘리면 제출한 답변과 화면이 어긋남
+                  if (isSubmitting) {
+                    return;
+                  }
+                  setExtraCounts((prev) => ({ ...prev, [qId]: (prev[qId] ?? 0) + 1 }));
+                }}
               >
                 + 프로젝트 추가하기
               </div>
