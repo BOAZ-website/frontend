@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import { prefersReducedMotion } from '@/shared/utils/prefers-reduced-motion';
+
 const useGradientBackground = () => {
   const interactiveRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -50,8 +52,11 @@ const useGradientBackground = () => {
     };
 
     buildNoise();
-    move();
-    window.addEventListener('mousemove', handleMouseMove);
+    // 움직임 줄이기 설정이면 마우스를 따라 움직이는 효과를 끔
+    if (!prefersReducedMotion()) {
+      move();
+      window.addEventListener('mousemove', handleMouseMove);
+    }
     window.addEventListener('resize', buildNoise);
 
     return () => {

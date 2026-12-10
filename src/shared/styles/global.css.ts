@@ -46,5 +46,21 @@ globalStyle('button , input', {
   background: 'none',
   padding: 0,
   margin: 0,
-  outline: 'none',
+});
+
+// 키보드 포커스 표시. 검정 배경 위 stroke.focus(#68CBEC), 마우스 클릭에는 나타나지 않음
+globalStyle(':focus-visible', {
+  outline: `2px solid ${themeVars.color.sub.lightblue_100}`,
+  outlineOffset: '2px',
+});
+
+globalStyle('*, *::before, *::after', {
+  '@media': {
+    '(prefers-reduced-motion: reduce)': {
+      animationDuration: '0.01ms !important',
+      animationIterationCount: '1 !important',
+      transitionDuration: '0.01ms !important',
+      scrollBehavior: 'auto',
+    },
+  },
 });

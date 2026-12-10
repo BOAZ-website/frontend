@@ -18,8 +18,12 @@ export const textFieldRecipe = recipe({
     },
 
     ':focus': {
-      outline: 'none',
       borderColor: themeVars.color.primary[100],
+    },
+
+    // 밑줄형 예외(design-system accessibility.md): outline 대신 보더 색 변화로 포커스를 표시
+    ':focus-visible': {
+      outline: 'none',
     },
   },
 

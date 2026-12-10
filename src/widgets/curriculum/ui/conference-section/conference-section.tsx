@@ -7,6 +7,7 @@ import conferenceThumbnail2 from '@/shared/assets/conference-banner-img/2.webp';
 import conferenceThumbnail3 from '@/shared/assets/conference-banner-img/3.webp';
 import RightArrowIcon from '@/shared/assets/icons/ic_arrow_right_black.svg?react';
 import Button from '@/shared/components/button/button';
+import { prefersReducedMotion } from '@/shared/utils/prefers-reduced-motion';
 
 import * as styles from './conference-section.css';
 
@@ -21,6 +22,10 @@ const ConferenceSection = () => {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = () => {
+    // 움직임 줄이기 설정이면 자동 넘김을 하지 않음
+    if (prefersReducedMotion()) {
+      return;
+    }
     timerRef.current = setInterval(() => {
       setCurrent((prev) => prev + 1);
     }, INTERVAL_MS);
