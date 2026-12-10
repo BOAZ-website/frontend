@@ -165,5 +165,19 @@ export const navButton = style({
     '&:hover': {
       opacity: 0.7,
     },
+    // 제출 중에는 이전 단계로 돌아가지 못하게 막음
+    '&:disabled': {
+      cursor: 'not-allowed',
+      opacity: 0.4,
+    },
   },
+});
+
+// div였던 이동 버튼을 button으로 바꿀 때 브라우저 기본 모양이 보이지 않게 함
+export const navButtonReset = style({
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  font: 'inherit',
+  color: 'inherit',
 });

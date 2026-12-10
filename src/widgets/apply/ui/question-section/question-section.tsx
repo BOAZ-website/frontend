@@ -45,6 +45,8 @@ interface QuestionSectionProps {
   onPrev: () => void;
   onNext: () => void;
   nextLabel?: string;
+  /** true면 제출 요청이 진행 중이라 제출·이전 버튼을 막는다. */
+  isSubmitting?: boolean;
   supportsTable?: boolean;
   track?: Track;
   /** 지원 중인 모집 공고의 기수. 문항의 `{부문}`을 이 기수의 부문 이름으로 바꾼다. */
@@ -82,6 +84,7 @@ const QuestionSection = ({
   onPrev,
   onNext,
   nextLabel = '다음 페이지',
+  isSubmitting = false,
   supportsTable = false,
   track,
   term,
@@ -213,18 +216,33 @@ const QuestionSection = ({
       <div className={isSubmitMode ? styles.footerSubmit : styles.footerNav}>
         {isSubmitMode ? (
           <>
-            <Button preset="wide_primary" onClick={handleNext} disabled={!isComplete}>
-              {nextLabel}
+            <Button
+              preset="wide_primary"
+              onClick={handleNext}
+              disabled={!isComplete || isSubmitting}
+              aria-busy={isSubmitting}
+            >
+              {isSubmitting ? '제출 중...' : nextLabel}
             </Button>
-            <div className={styles.navButton} onClick={onPrev}>
+            <button
+              type="button"
+              className={`${styles.navButton} ${styles.navButtonReset}`}
+              onClick={onPrev}
+              disabled={isSubmitting}
+            >
               <ArrowLeft /> 이전 페이지
-            </div>
+            </button>
           </>
         ) : (
           <>
-            <div className={styles.navButton} onClick={onPrev}>
+            <button
+              type="button"
+              className={`${styles.navButton} ${styles.navButtonReset}`}
+              onClick={onPrev}
+              disabled={isSubmitting}
+            >
               <ArrowLeft /> 이전 페이지
-            </div>
+            </button>
             <div className={styles.navButton} onClick={handleNext}>
               {nextLabel} <ArrowRight />
             </div>
