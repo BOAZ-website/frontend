@@ -86,6 +86,16 @@ export const hasValidGraduationDate = (f: PersonalInfoForm): boolean =>
 export const hasValidDates = (f: PersonalInfoForm): boolean =>
   hasValidBirthDate(f) && hasValidGraduationDate(f);
 
+// 화면에 나오는 순서대로 잘못된 항목을 돌려줌. id는 personal-info-section의 apply-field-* 요소와 맞춤
+export const getInvalidApplyFields = (f: PersonalInfoForm): { id: string; label: string }[] => {
+  const fields = [
+    { id: 'birth', label: '생년월일', valid: hasValidBirthDate(f) },
+    { id: 'semester', label: '마지막 재학 학기', valid: !!f.academicGrade && !!f.semester },
+    { id: 'graduation', label: '졸업 예정시점', valid: hasValidGraduationDate(f) },
+  ];
+  return fields.filter((field) => !field.valid).map(({ id, label }) => ({ id, label }));
+};
+
 export const usePersonalInfoForm = (initialForm?: PersonalInfoForm) => {
   const [form, setForm] = useState<PersonalInfoForm>(initialForm ?? INITIAL_FORM);
 
