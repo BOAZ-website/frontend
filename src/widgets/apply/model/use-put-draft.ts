@@ -7,6 +7,35 @@ import type { DraftRequest } from '@/shared/api/types';
 const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
 const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
 
+// 화면을 벗어나도 진행 중인 임시저장 요청을 기억해 두기 위해 모듈 범위에 둠
+// 바로 다시 들어왔을 때 저장이 끝나기 전의 예전 초안을 조회하지 않게 함
+let pendingDraftSave: Promise<unknown> | null = null;
+
+// 훅 안에서 모듈 변수를 직접 바꾸면 React Compiler가 막으므로 함수로 분리함
+const trackDraftSave = (request: Promise<unknown>) => {
+  pendingDraftSave = request;
+};
+
+const untrackDraftSave = (request: Promise<unknown>) => {
+  if (pendingDraftSave === request) {
+    pendingDraftSave = null;
+  }
+};
+
+// 진행 중인 임시저장이 끝나기를 기다림. 응답이 없는 요청에 묶이지 않게 상한을 넘으면 그대로 진행함
+export const waitForPendingDraftSave = async (): Promise<void> => {
+  const pending = pendingDraftSave;
+  if (!pending) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, DRAFT_WAIT_LIMIT_MS);
+  });
+  await Promise.race([pending.then(() => undefined), timeout]);
+  clearTimeout(timer);
+};
+
 interface UsePutDraftParams {
   recruitmentId: number;
   draft: DraftRequest;
@@ -75,8 +104,10 @@ export const usePutDraft = ({
           if (inflightRef.current === request) {
             inflightRef.current = null;
           }
+          untrackDraftSave(request);
         });
       inflightRef.current = request;
+      trackDraftSave(request);
     },
     [putDraft]
   );

@@ -5,6 +5,8 @@ import type { MyApplicationResponse } from '@/shared/api/types';
 import { HTTP_STATUS } from '@/shared/constant/http-status';
 import { isAxiosError } from '@/shared/utils/is-axios-error';
 
+import { waitForPendingDraftSave } from './use-put-draft';
+
 export const DRAFT_QUERY_KEY = {
   MY_APPLICATION: (recruitmentId: number) =>
     ['recruitment', 'my-application', recruitmentId] as const,
@@ -20,7 +22,10 @@ export type DraftQueryState =
 export const useGetDraft = (recruitmentId: number): DraftQueryState => {
   const { data, isPending, error, refetch } = useQuery<MyApplicationResponse>({
     queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId),
-    queryFn: () => getMyApplication(recruitmentId),
+    queryFn: async () => {
+      await waitForPendingDraftSave();
+      return getMyApplication(recruitmentId);
+    },
     enabled: recruitmentId > 0,
     refetchOnWindowFocus: false,
     retry: false,
