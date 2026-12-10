@@ -225,7 +225,13 @@ const PersonalInfoSection = ({
           />
           <FieldError show={submitted && !form.name.trim()} />
         </div>
-        <div id="apply-field-birth" tabIndex={-1} className={styles.groupContainer}>
+        <div
+          id="apply-field-birth"
+          role="group"
+          aria-label="생년월일"
+          tabIndex={-1}
+          className={styles.groupContainer}
+        >
           <div className={styles.row}>
             <div className={styles.dropdownWrapper}>
               <DropdownField
@@ -357,8 +363,16 @@ const PersonalInfoSection = ({
 
       {/* 마지막 재학 학기 */}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>마지막 재학 학기</h2>
-        <div id="apply-field-semester" tabIndex={-1} className={styles.groupContainer}>
+        <h2 id="apply-field-semester-title" className={styles.sectionTitle}>
+          마지막 재학 학기
+        </h2>
+        <div
+          id="apply-field-semester"
+          role="group"
+          aria-labelledby="apply-field-semester-title"
+          tabIndex={-1}
+          className={styles.groupContainer}
+        >
           <div className={styles.row}>
             <div className={styles.dropdownWrapper}>
               <DropdownField
@@ -385,8 +399,16 @@ const PersonalInfoSection = ({
 
       {/* 졸업 예정시점 */}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>졸업 예정시점</h2>
-        <div id="apply-field-graduation" tabIndex={-1} className={styles.groupContainer}>
+        <h2 id="apply-field-graduation-title" className={styles.sectionTitle}>
+          졸업 예정시점
+        </h2>
+        <div
+          id="apply-field-graduation"
+          role="group"
+          aria-labelledby="apply-field-graduation-title"
+          tabIndex={-1}
+          className={styles.groupContainer}
+        >
           <div className={styles.row}>
             <div className={styles.dropdownWrapper}>
               <DropdownField
