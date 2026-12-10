@@ -18,15 +18,19 @@ export type DraftQueryState =
   | { state: 'error'; refetch: () => void }; // 조회 실패: 빈 화면으로 시작하면 저장된 답변을 덮어쓸 수 있어 재시도하게 함
 
 export const useGetDraft = (recruitmentId: number): DraftQueryState => {
-  const { data, isLoading, error, refetch } = useQuery<MyApplicationResponse>({
+  const { data, isPending, error, refetch } = useQuery<MyApplicationResponse>({
     queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId),
     queryFn: () => getMyApplication(recruitmentId),
     enabled: recruitmentId > 0,
     refetchOnWindowFocus: false,
     retry: false,
+    // 화면에 다시 들어올 때 캐시된 예전 초안으로 복원하면 최신 서버 내용을 덮어쓰게 되므로 항상 새로 받음
+    staleTime: 0,
+    gcTime: 0,
   });
 
-  if (isLoading) {
+  // isLoading은 오프라인에서 멈춘(paused) 첫 조회를 로딩으로 보지 않아 isPending으로 첫 조회가 끝났는지 판단함
+  if (isPending) {
     return { state: 'loading' };
   }
 
