@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
+import { tokenStorage } from '@/shared/auth/token-storage';
+
 import { saveLocalDraft } from './apply-draft';
 import type { PersonalInfoForm } from './use-personal-info-form';
 
@@ -10,6 +12,8 @@ interface UseSaveDraftParams {
   personalInfo: PersonalInfoForm;
   answers: Record<string, string>;
   enabled: boolean;
+  /** 이 화면을 연 사용자. 다른 탭에서 계정이 바뀌면 저장하지 않는다. */
+  ownerId: string | null;
 }
 
 export const useSaveDraft = ({
@@ -17,6 +21,7 @@ export const useSaveDraft = ({
   personalInfo,
   answers,
   enabled,
+  ownerId,
 }: UseSaveDraftParams) => {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSavedRef = useRef<string>('');
@@ -30,7 +35,7 @@ export const useSaveDraft = ({
 
   const flush = useCallback(() => {
     timerRef.current = null;
-    if (discardedRef.current) {
+    if (discardedRef.current || tokenStorage.getUserId() !== ownerId) {
       return;
     }
     const { recruitmentId: id, personalInfo: info, answers: latestAnswers } = latestRef.current;
@@ -45,9 +50,9 @@ export const useSaveDraft = ({
       return;
     }
 
-    saveLocalDraft(id, draft);
+    saveLocalDraft(id, ownerId, draft);
     lastSavedRef.current = serialized;
-  }, []);
+  }, [ownerId]);
 
   const discard = useCallback(() => {
     discardedRef.current = true;

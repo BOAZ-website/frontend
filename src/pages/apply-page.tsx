@@ -26,6 +26,7 @@ import PersonalInfoSection from '@/widgets/apply/ui/personal-info-section';
 import QuestionSection from '@/widgets/apply/ui/question-section/question-section';
 import { RECRUITMENT_QUERY_OPTIONS } from '@/widgets/recruiting/model/recruitment.query-options';
 import type { AnswerRequest, ApplicationRequest, DraftRequest, Track } from '@/shared/api/types';
+import { tokenStorage } from '@/shared/auth/token-storage';
 import { useRecruitmentDeadline } from '@/shared/queries/use-recruitment-deadline';
 import { useRecruitmentStatus } from '@/shared/queries/use-recruitment-status';
 import { ROUTE_PATH } from '@/shared/router/paths';
@@ -57,6 +58,9 @@ const ApplyPage = () => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [currentStep]);
 
+  // 이 화면을 연 사용자를 고정함. 다른 탭에서 계정을 바꿔도 초안이 다른 사람 것으로 섞이지 않게 함
+  const [ownerId] = useState(() => tokenStorage.getUserId());
+
   useEffect(() => {
     clearLegacyLocalDrafts();
   }, []);
@@ -74,7 +78,7 @@ const ApplyPage = () => {
 
     if (draftQueryState.state === 'submitted') {
       // 서버에 제출이 끝난 사람의 로컬 초안은 남겨 둘 이유가 없음
-      clearLocalDraft(recruitmentId);
+      clearLocalDraft(recruitmentId, ownerId);
       return;
     }
 
@@ -142,7 +146,7 @@ const ApplyPage = () => {
     }
 
     if (draftQueryState.state === 'empty') {
-      const local = loadLocalDraft(recruitmentId);
+      const local = loadLocalDraft(recruitmentId, ownerId);
       if (!local) {
         return;
       }
@@ -205,7 +209,7 @@ const ApplyPage = () => {
         setAnswers(local.answers);
       }
     }
-  }, [draftQueryState, personalInfo, recruitmentId]);
+  }, [draftQueryState, personalInfo, recruitmentId, ownerId]);
 
   const { form } = personalInfo;
   const track = form.track;
@@ -271,6 +275,7 @@ const ApplyPage = () => {
     (draftQueryState.state !== 'loading' && draftQueryState.state === 'empty');
 
   const { discard: discardLocalDraft } = useSaveDraft({
+    ownerId,
     recruitmentId,
     personalInfo: form,
     answers,
@@ -284,6 +289,7 @@ const ApplyPage = () => {
     pauseAndWaitForDraft,
     resumeDraft,
   } = usePutDraft({
+    ownerId,
     recruitmentId,
     draft: draftPayload,
     enabled: isRestoredOrEmpty && currentStep > 0,
@@ -292,7 +298,7 @@ const ApplyPage = () => {
   const submitMutation = useSubmitApplication(recruitmentId, () => {
     // 제출한 내용이 브라우저에 남지 않게 지움. 대기 중인 저장이 다시 쓰지 못하게 먼저 버림
     discardLocalDraft();
-    clearLocalDraft(recruitmentId);
+    clearLocalDraft(recruitmentId, ownerId);
   });
 
   // 면접 가능 시간 질문: COMMON TABLE multiple=true 인 질문을 step 1에 표시
