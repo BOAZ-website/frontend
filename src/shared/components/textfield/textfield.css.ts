@@ -28,6 +28,18 @@ export const textFieldRecipe = recipe({
     ':focus-visible': {
       outline: 'none',
     },
+
+    // 강제 색상 모드는 box-shadow를 지우므로 outline으로 포커스를 표시함
+    '@media': {
+      '(forced-colors: active)': {
+        selectors: {
+          '&:focus': {
+            outline: '2px solid Highlight',
+            outlineOffset: '2px',
+          },
+        },
+      },
+    },
   },
 
   variants: {

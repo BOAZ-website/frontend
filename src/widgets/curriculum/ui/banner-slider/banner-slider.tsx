@@ -6,7 +6,7 @@ import banner2 from '@/shared/assets/banner-img/2.webp';
 import banner3 from '@/shared/assets/banner-img/3.webp';
 import banner4 from '@/shared/assets/banner-img/4.webp';
 import banner5 from '@/shared/assets/banner-img/5.webp';
-import { prefersReducedMotion } from '@/shared/utils/prefers-reduced-motion';
+import usePrefersReducedMotion from '@/shared/hooks/use-prefers-reduced-motion';
 
 import * as styles from './banner-slider.css';
 
@@ -18,11 +18,12 @@ const INTERVAL_MS = 3000;
 const BannerSlider = () => {
   const [current, setCurrent] = useState(0);
   const [animated, setAnimated] = useState(true);
+  const reducedMotion = usePrefersReducedMotion();
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = () => {
     // 움직임 줄이기 설정이면 자동 넘김을 하지 않음
-    if (prefersReducedMotion()) {
+    if (reducedMotion) {
       return;
     }
     timerRef.current = setInterval(() => {
@@ -37,7 +38,7 @@ const BannerSlider = () => {
         clearInterval(timerRef.current);
       }
     };
-  }, []);
+  }, [reducedMotion]);
 
   // 복제본(index 5)에 도달하면 transition 없이 index 0으로 순간이동
   useEffect(() => {
