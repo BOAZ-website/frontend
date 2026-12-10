@@ -1,6 +1,13 @@
 import { useState } from 'react';
 
-import { ACADEMIC_GRADES, MONTHS, SEMESTERS } from '@/widgets/apply/apply-dropdown';
+import {
+  ACADEMIC_GRADES,
+  BIRTH_YEARS,
+  DAYS,
+  GRADUATION_YEARS,
+  MONTHS,
+  SEMESTERS,
+} from '@/widgets/apply/apply-dropdown';
 import type { MilitaryStatus, Track } from '@/shared/api/types';
 
 export interface PersonalInfoForm {
@@ -49,6 +56,28 @@ const computeLastSemester = (grade: string, semester: string): number => {
 
 const stripKoreanUnit = (value: string): string => value.replace(/[년월일]/g, '').trim();
 const padTwo = (n: number): string => String(n).padStart(2, '0');
+
+// 2월 30일처럼 드롭다운에는 있지만 달력에 없는 날짜를 거르기 위해 Date로 되돌려 비교함
+const isRealDate = (year: number, month: number, day: number): boolean => {
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+};
+
+export const hasValidBirthDate = (f: PersonalInfoForm): boolean =>
+  BIRTH_YEARS.includes(f.birthYear) &&
+  MONTHS.includes(f.birthMonth) &&
+  DAYS.includes(f.birthDay) &&
+  isRealDate(
+    parseInt(stripKoreanUnit(f.birthYear), 10),
+    MONTHS.indexOf(f.birthMonth) + 1,
+    parseInt(stripKoreanUnit(f.birthDay), 10)
+  );
+
+export const hasValidGraduationDate = (f: PersonalInfoForm): boolean =>
+  GRADUATION_YEARS.includes(f.graduationYear) && MONTHS.includes(f.graduationMonth);
+
+export const hasValidDates = (f: PersonalInfoForm): boolean =>
+  hasValidBirthDate(f) && hasValidGraduationDate(f);
 
 export const usePersonalInfoForm = (initialForm?: PersonalInfoForm) => {
   const [form, setForm] = useState<PersonalInfoForm>(initialForm ?? INITIAL_FORM);
