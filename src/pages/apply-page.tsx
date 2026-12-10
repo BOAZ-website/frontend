@@ -335,8 +335,16 @@ const ApplyPage = () => {
 
   const isSubmittingRef = useRef(false);
 
+  // 다른 탭에서 계정이 바뀌었다면 이 화면의 답변이 다른 사람 계정으로 제출될 수 있어 막음
+  const OWNER_CHANGED_MESSAGE =
+    '다른 계정으로 로그인되어 있어 제출하지 않았습니다. 지원서 화면을 다시 열어 주세요.';
+
   const handleSubmit = async () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
+      return;
+    }
+    if (tokenStorage.getUserId() !== ownerId) {
+      alert(OWNER_CHANGED_MESSAGE);
       return;
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
@@ -375,6 +383,12 @@ const ApplyPage = () => {
       if (!draftSettled) {
         release();
         alert('임시저장 응답이 늦어 제출하지 않았습니다. 잠시 후 다시 제출해 주세요.');
+        return;
+      }
+      // 확인창과 임시저장 대기 사이에 계정이 바뀔 수 있어 전송 직전에 한 번 더 확인함
+      if (tokenStorage.getUserId() !== ownerId) {
+        release();
+        alert(OWNER_CHANGED_MESSAGE);
         return;
       }
       submitMutation.mutate(payload, { onError: release });
