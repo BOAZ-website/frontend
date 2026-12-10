@@ -92,6 +92,8 @@ export const usePutDraft = ({
     mutationFn: (data: DraftRequest) => saveDraftApi(recruitmentId, data),
     onSuccess: (_, data) => {
       lastSavedRef.current = JSON.stringify(data);
+      // 정상 저장이 서버 내용을 바꿨으므로 이전 이탈 전송 기록은 더 이상 서버 상태가 아님
+      lastFlushedRef.current = null;
       setIsSaveSuccess(true);
       if (successTimerRef.current) {
         clearTimeout(successTimerRef.current);
@@ -140,6 +142,9 @@ export const usePutDraft = ({
     const handleHidden = () => {
       if (document.visibilityState === 'hidden') {
         flushDraft();
+      } else {
+        // 다시 보이면 새로운 이탈이므로 같은 본문이어도 다시 보낼 수 있게 함
+        lastFlushedRef.current = null;
       }
     };
 
