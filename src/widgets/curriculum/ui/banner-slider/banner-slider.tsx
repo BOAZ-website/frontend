@@ -19,11 +19,13 @@ const BannerSlider = () => {
   const [current, setCurrent] = useState(0);
   const [animated, setAnimated] = useState(true);
   const reducedMotion = usePrefersReducedMotion();
+  // startTimer가 렌더 값에 묶이지 않도록 ref로 읽음(설정 변경은 아래 effect가 타이머를 다시 시작해 반영함)
+  const reducedMotionRef = useRef(reducedMotion);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = () => {
     // 움직임 줄이기 설정이면 자동 넘김을 하지 않음
-    if (reducedMotion) {
+    if (reducedMotionRef.current) {
       return;
     }
     timerRef.current = setInterval(() => {
@@ -32,6 +34,7 @@ const BannerSlider = () => {
   };
 
   useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
     startTimer();
     return () => {
       if (timerRef.current) {
