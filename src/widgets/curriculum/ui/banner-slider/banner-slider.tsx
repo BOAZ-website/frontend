@@ -24,6 +24,11 @@ const BannerSlider = () => {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = () => {
+    // 이미 돌고 있는 타이머를 먼저 멈춤. 복귀 대기 중 설정이 바뀌면 두 번 불려 타이머가 겹칠 수 있음
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     // 움직임 줄이기 설정이면 자동 넘김을 하지 않음
     if (reducedMotionRef.current) {
       return;
