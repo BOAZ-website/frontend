@@ -60,6 +60,8 @@ export const usePutDraft = ({
       return;
     }
     lastFlushedRef.current = body;
+    // 서버가 방금 보낸 본문을 들고 있을 수 있어 "이미 저장함" 표시를 믿을 수 없음(A로 되돌린 뒤 이탈할 때 건너뛰지 않게)
+    lastSavedRef.current = null;
     const base = (instance.defaults.baseURL ?? '').replace(/\/$/, '');
     const path = END_POINT.RECRUITMENT.PUT_DRAFT.replace('{recruitmentId}', String(recruitmentId));
     try {
