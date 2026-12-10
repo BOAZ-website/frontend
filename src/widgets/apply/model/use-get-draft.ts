@@ -15,10 +15,10 @@ export type DraftQueryState =
   | { state: 'empty' } // apply-draft (로컬스토리지) fallback
   | { state: 'submitted' } // 제출 완료
   | { state: 'draft'; data: MyApplicationResponse } // draft 복원
-  | { state: 'error'; refetch: () => void; isRetrying: boolean }; // 조회 실패: 빈 화면으로 시작하면 저장된 답변을 덮어쓸 수 있어 재시도하게 함
+  | { state: 'error'; refetch: () => void }; // 조회 실패: 빈 화면으로 시작하면 저장된 답변을 덮어쓸 수 있어 재시도하게 함
 
 export const useGetDraft = (recruitmentId: number): DraftQueryState => {
-  const { data, isLoading, error, refetch, isFetching } = useQuery<MyApplicationResponse>({
+  const { data, isLoading, error, refetch } = useQuery<MyApplicationResponse>({
     queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId),
     queryFn: () => getMyApplication(recruitmentId),
     enabled: recruitmentId > 0,
@@ -39,7 +39,7 @@ export const useGetDraft = (recruitmentId: number): DraftQueryState => {
         return { state: 'submitted' };
       }
     }
-    return { state: 'error', refetch: () => void refetch(), isRetrying: isFetching };
+    return { state: 'error', refetch: () => void refetch() };
   }
 
   if (data) {

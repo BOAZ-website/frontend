@@ -34,7 +34,11 @@ const STEPS = ['지원자 정보 입력', '공통 질문', '부문 질문', '추
 const LAST_STEP = STEPS.length;
 
 const ApplyPage = () => {
-  const { data: deadline } = useRecruitmentDeadline();
+  const {
+    data: deadline,
+    isError: isDeadlineError,
+    refetch: refetchDeadline,
+  } = useRecruitmentDeadline();
   const { data: status } = useRecruitmentStatus();
   const { data: recruitment } = useQuery(RECRUITMENT_QUERY_OPTIONS.DETAIL(status?.term));
   const recruitmentId = deadline?.recruitment_id ?? 0;
@@ -203,8 +207,12 @@ const ApplyPage = () => {
     }
   }, [draftQueryState, personalInfo, recruitmentId]);
 
-  const draftStatus: DraftStatus =
-    recruitmentId === 0 || draftQueryState.state === 'loading'
+  // 마감 조회가 실패하면 공고 ID를 영영 알 수 없어 loading에 머물므로 error로 보고 다시 시도하게 함
+  // (데이터 없이 다시 조회하면 쿼리가 pending으로 돌아가 loading 표시로 바뀜)
+  const isDeadlineFailed = deadline ? !deadline.recruitment_id : isDeadlineError;
+  const draftStatus: DraftStatus = isDeadlineFailed
+    ? 'error'
+    : recruitmentId === 0 || draftQueryState.state === 'loading'
       ? 'loading'
       : draftQueryState.state === 'error'
         ? 'error'
@@ -422,11 +430,12 @@ const ApplyPage = () => {
             brochureUrl={recruitment?.brochure_url}
             draftStatus={draftStatus}
             onRetry={() => {
-              if (draftQueryState.state === 'error') {
+              if (isDeadlineFailed) {
+                void refetchDeadline();
+              } else if (draftQueryState.state === 'error') {
                 draftQueryState.refetch();
               }
             }}
-            isRetrying={draftQueryState.state === 'error' && draftQueryState.isRetrying}
             onNext={() => {
               // 조회가 끝나기 전에 넘어가면 불러온 답변이 화면에 반영되지 않고 이후 저장이 덮어씀
               if (draftStatus === 'ready') {

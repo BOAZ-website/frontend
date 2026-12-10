@@ -13,7 +13,6 @@ interface AgreementStepProps {
   /** 임시저장 조회 상태. 조회가 끝나기 전에 넘어가면 저장된 답변을 덮어쓸 수 있어 ready일 때만 진행한다. */
   draftStatus: DraftStatus;
   onRetry: () => void;
-  isRetrying?: boolean;
   term?: number;
   brochureUrl?: string;
 }
@@ -64,14 +63,7 @@ const ConsentItem = ({ title, checked, onCheckedChange, children }: ConsentItemP
   );
 };
 
-const AgreementStep = ({
-  onNext,
-  draftStatus,
-  onRetry,
-  isRetrying = false,
-  term,
-  brochureUrl,
-}: AgreementStepProps) => {
+const AgreementStep = ({ onNext, draftStatus, onRetry, term, brochureUrl }: AgreementStepProps) => {
   const [isPrivacyAgreed, setIsPrivacyAgreed] = useState(false);
   const [isAiEthicsAgreed, setIsAiEthicsAgreed] = useState(false);
   const isAllAgreed = isPrivacyAgreed && isAiEthicsAgreed;
@@ -178,12 +170,7 @@ const AgreementStep = ({
         {draftStatus === 'error' && (
           <div className={styles.loadError}>
             <p role="alert">임시저장 내용을 불러오지 못했습니다.</p>
-            <button
-              type="button"
-              className={styles.retryButton}
-              onClick={onRetry}
-              disabled={isRetrying}
-            >
+            <button type="button" className={styles.retryButton} onClick={onRetry}>
               다시 시도
             </button>
           </div>
