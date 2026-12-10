@@ -1,0 +1,74 @@
+# www 배포·되돌리기 런북
+
+`deploy-www.yml`, `rollback-www.yml`, `scripts/www-lock.sh`, `scripts/www-postcheck.sh`로 www를 배포하고 되돌리는 절차. 워크플로나 스크립트 동작을 바꾸는 PR은 이 문서도 함께 고친다. 동작이 이 문서와 다르면 워크플로 코드와 주석이 맞음
+
+- 적용 시점: 이 방식(#212)이 `dev` → `main` 릴리스(#225)로 운영에 반영된 뒤. 그 전 운영(`main`)은 예전 방식이며 engineering-playbook [`products/website.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/products/website.md) "배포와 되돌리기"를 따름
+- 사람이 판단할 기준(운영 배포 승인, 배포 금지 기간, 장애 판단)은 engineering-playbook이 기준임: [`process/release.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/release.md), [`process/incident.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/incident.md)
+- 근거: 2026-12-10 dev 버킷 리허설(#225), engineering-playbook 런북 검토(BOAZ-website/engineering-playbook#184)
+
+## 버킷에 남는 상태
+
+| 키 | 뜻 |
+|---|---|
+| `_deploys/live.txt` | 전환이 끝까지 끝난 배포 ID |
+| `_deploys/pending.txt` | 전환 중인 배포 ID. 끝나면 지움. 남아 있으면 배포나 되돌리기가 도중에 멈춘 것 |
+| 루트 `index.html`의 `<meta name="boaz-deploy">` | 실제로 서비스 중인 배포 ID(브라우저에서 확인 가능) |
+| `_deploys/<배포 ID>/` | 배포 기록: 공개 파일·`index.html` 사본, `prev.txt`(직전 서비스 배포), `manifest.txt`(해시 파일 목록, 마지막에 올려 기록 완료 표시) |
+| `_deploys/lock` | 배포·되돌리기 잠금. 본문은 `<실행 ID>-<시도 번호>` |
+| `_deploys/rollbacks/<실행 ID>.txt` | 되돌리기 실행 기록(from, to, pending) |
+
+- 배포 순서: 덮어쓰기 검사 → 해시 파일 → 배포 기록 → pending → 체크섬 이력(`public-sums.txt`) → 공개 파일 → `index.html` → CloudFront 무효화(`/*`) → live → pending 삭제 → 배포 후 점검 → 정리
+- 정리 단계는 최근 배포 3개, 7일 안의 배포, 이번 배포와 live·prev·pending 배포가 쓰는 해시 파일을 남김. 공개 파일은 지우지 않음
+- 문제가 생기면 조치 전에 live, pending, 루트 `index.html`의 `boaz-deploy` 세 값을 먼저 확인함
+
+## 평소 절차
+
+| 상황 | 절차 |
+|---|---|
+| 평소 배포 | `main` push로 `deploy-www.yml` 실행(`production` 승인). 승인 전에 실행의 대상 커밋을 확인함 |
+| 첫 운영 배포(기준선) | 운영에는 배포 기록과 체크섬 이력이 없어 그대로 실행하면 "기준선 배포라면 BOOTSTRAP…" 오류로 멈춤. 변수 `BOOTSTRAP_PUBLIC_SUMS=true`를 두고 한 번 배포한 뒤 바로 지움. 이 변수는 운영 공개 파일을 검증 없이 덮어쓰므로, 배포 전에 운영 버킷의 공개 파일과 빌드 결과(`dist`)의 공개 파일 차이를 확인함 |
+| 첫 운영 배포가 잘못됐을 때 | 직전 기록이 없어 되돌리기 워크플로를 쓸 수 없음. 되돌리기(revert) PR을 `main`에 머지해 되돌림. 첫 운영 배포는 `dev` 전체 릴리스로 하며(결정 2026-12-10, #212만 먼저 내는 경로는 릴리스 규칙에 없음), 되돌릴 때는 릴리스 머지 전체를 revert함. 함께 나가는 화면 변경은 chunk 새로고침 안내(#254)뿐이라 전체 revert로 잃는 것이 적음. 릴리스가 공개 파일 내용을 바꿨다면 revert 배포는 체크섬 이력에 막히므로 `ALLOW_PUBLIC_OVERWRITE=true`를 한 번 씀 |
+| 첫 운영 배포에서 처음 확인하는 것 | CloudFront 무효화, 배포 후 점검, 배포 역할의 무효화 권한은 리허설에서 확인하지 못함. 첫 배포 뒤 아래 "첫 운영 배포 뒤 확인"을 함. 시점은 배포 금지 기간이 끝난 뒤 서류·최종 발표일을 피한 2026-12-26~27 |
+| 되돌리기 | Actions에서 `Rollback WWW`를 수동 실행(`production` 승인, 승인 규칙과 승인자가 응답하지 않을 때의 규칙은 [`process/release.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/release.md) "운영 배포 승인"을 따르며 따로 대리자를 두지 않음). 배포 ID를 비우면 대상은 다음과 같음: pending이 있고 live와 다르면 live, 그 밖에는 live의 `prev.txt`(지금 버전 직전에 서비스 중이던 배포), live가 없으면 멈춤. 되돌린 뒤 더 이전 배포로 가려면 빈 입력으로 새 실행을 시작함(같은 실행의 Re-run은 처음 고른 대상을 다시 씀). 대상이 확실하면 `_deploys/` 아래 폴더 이름(예: `20261129T001500Z-abc1234`)을 직접 입력함. 직접 입력은 `manifest.txt`가 있는 배포면 서비스된 적 없는 배포도 받으므로 대상을 확인하고 입력함 |
+| 되돌린 뒤 확인 | 되돌리기에는 배포 후 점검이 없음. 로컬에서 `scripts/www-postcheck.sh`를 실행하거나 `boaz-deploy` 값과 주요 페이지를 직접 확인함. 되돌리기는 공개 파일도 대상 배포의 사본으로 덮어쓰지만, 그 뒤 배포가 새로 추가한 공개 파일은 지우지 않고 체크섬 이력도 바꾸지 않음. 열린 탭 일부는 새로고침 안내 화면이 뜰 수 있으며 수동 새로고침으로 해결됨 |
+| 배포와 되돌리기가 겹침 | 두 워크플로는 동시 실행 그룹이 달라 함께 승인될 수 있고, 잠금으로만 하나씩 실행됨. 뒤 실행은 최대 26분 기다림 |
+| 공개 파일(`public/`) 변경 | 체크섬 이력과 내용이 다르면 배포가 막힘. 이미지는 새 이름으로 추가하고 참조(`landing.html`, `index.html`)를 바꾸는 것이 기본. `landing.html`은 홈 화면이 이 이름으로 불러오므로 이름을 바꿀 수 없어, 내용을 고칠 때마다 `ALLOW_PUBLIC_OVERWRITE=true`로 한 번 배포함. `public/`에서 지운 파일은 정리 단계가 지우지 않으므로 버킷에서 직접 지움 |
+| 공개 파일을 바꾸는 PR | CI가 이 검사를 하지 않아 `main` 배포 때 처음 드러남. PR 본문에 `public/` 변경과 `ALLOW_PUBLIC_OVERWRITE` 필요 여부를 적고 배포 승인자에게 알림 |
+| 공개 파일을 바꾼 배포를 되돌린 뒤 예전 내용으로 다시 배포 | 체크섬 이력은 바뀐 내용 그대로라 막힘(의도된 동작). `ALLOW_PUBLIC_OVERWRITE=true`를 한 번 씀 |
+| 변수 두 개 | `BOOTSTRAP_PUBLIC_SUMS`, `ALLOW_PUBLIC_OVERWRITE`는 `production` 환경 변수로 두고 저장소 관리자가 설정·삭제함. 배포가 끝나면 바로 지우고 지웠는지 확인함. `ALLOW_PUBLIC_OVERWRITE`를 남기면 이후 배포의 공개 파일 검사가 경고로만 끝나고, `BOOTSTRAP_PUBLIC_SUMS`를 남기면 이력이 사라졌을 때 검증 없이 진행함 |
+| 예전 방식으로 올린 해시 파일 | 어느 배포 기록에도 없어 정리 단계가 지우지 않음. 첫 운영 배포 뒤 한 번 수동으로 정리함(#225) |
+
+## 실패 단계별 조치
+
+| 멈춘 곳 | 남는 상태 | 사용자 영향 | 조치 |
+|---|---|---|---|
+| 배포: 빌드, 잠금 획득, 업로드 전 검사(읽기 오류, 공개 파일 변경, 이력 없음) | 바뀐 것 없음 | 없음 | 원인을 고치고 다시 배포. 잠금 획득 실패는 아래 "잠금이 남음" |
+| 배포: 해시 파일부터 공개 파일까지(`index.html` 교체 전) | 배포 기록까지 올린 뒤라면 pending=새 배포(그 전이면 pending 없음). live와 `index.html`은 그대로 | 거의 없음(새 해시 파일과 공개 파일만 추가됨) | 같은 실행 Re-run. 되돌리기 필요 없음 |
+| 배포: `index.html` 교체 뒤, 무효화나 live 기록 전 | pending=새 배포, `index.html`=새 배포, live=예전 배포 | 새 버전이 서비스 중일 수 있고 캐시에 예전·새 버전이 섞임 | 같은 실행 Re-run이 기본. 빈 입력 되돌리기는 live(예전 배포)로 가므로 예전 버전으로 돌리려 할 때만 씀 |
+| 배포 후 점검 실패 | live=새 배포, pending 없음. 정리 단계는 건너뜀 | `index.html` 대기 5분 초과는 CDN 지연일 수 있음. 참조 파일 404·MIME 오류는 빈 화면 | 점검을 다시 해 봄. 참조 파일 오류가 계속되면 되돌리기(빈 입력=prev), 캐시 헤더만 틀리면 고쳐서 다시 배포. 화면이 계속 깨지면 [`process/incident.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/incident.md) 기준으로 장애 판단 |
+| 배포: 정리 단계 실패 | 배포는 정상 | 없음 | 조치 없음. 다음 배포가 다시 정리함 |
+| 되돌리기: 대상 형식 오류, `manifest.txt` 없음 | 바뀐 것 없음 | 없음 | 배포 ID를 다시 입력 |
+| 되돌리기: 해시 파일 누락 | 실행 기록과 pending=대상이 남음. live와 `index.html`은 그대로 | 없음 | 다른 배포 ID를 직접 입력해 새로 실행. 빈 입력으로 새로 실행하면 pending이 live와 달라 지금 live로 "복원"되므로 원하는 결과가 아님 |
+| 되돌리기: 복사나 무효화 도중 실패 | pending=대상. 공개 파일과 `index.html`이 일부 바뀌었을 수 있음 | 섞일 수 있음 | 같은 실행 Re-run(처음 기록을 다시 씀). 새 실행이 아님 |
+| 되돌리기 Re-run이 "이 롤백 이후 다른 전환이 있었음"으로 멈춤 | 바뀐 것 없음 | 없음 | 새 실행으로 대상을 다시 고름 |
+| 잠금이 남음(실행 강제 종료) | `_deploys/lock` 남음 | 다음 실행이 26분 기다린 뒤 멈춤 | 같은 실행 Re-run은 그 잠금을 바로 넘겨받음. 45분이 지난 잠금은 다음 실행이 넘겨받음. 급하면 아래 수동 삭제 |
+
+- 되돌리기 Re-run 로그의 "현재: A → B"에서 A는 지금 서비스 중인 배포가 아니라 처음 실행 기록의 출발 배포임(표시만 다름)
+
+## 잠금 수동 삭제
+
+정상 해제와 같이 읽은 응답의 ETag로 조건부 삭제함. 조건 없이 지우면 그 사이 잠금을 잡은 새 실행의 잠금까지 지울 수 있음
+
+1. Actions에서 실행 중이거나 승인 대기 중인 `deploy-www`, `Rollback WWW`가 없는지 확인
+2. 관리자 자격 증명으로 잠금 본문과 ETag를 한 번에 읽음: `aws s3api get-object --bucket <운영 버킷> --key _deploys/lock held.txt --query ETag --output text`
+3. `held.txt`의 실행 ID가 끝난 실행인지 Actions에서 확인
+4. `aws s3api delete-object --bucket <운영 버킷> --key _deploys/lock --if-match <2의 ETag>`. 조건 실패(412)면 그 사이 다른 실행이 잡은 것이므로 지우지 않고 1부터 다시 함
+5. 위 "버킷에 남는 상태"의 세 값을 확인한 뒤 Re-run 또는 되돌리기
+
+## 첫 운영 배포 뒤 확인
+
+- 배포 후 점검(`scripts/www-postcheck.sh`) 통과와 CloudFront 무효화 완료
+- 루트 `index.html`의 `boaz-deploy`가 `live.txt`와 같고 `pending.txt`가 없음
+- CloudFront 4xx·5xx와 `/assets/` 403·404가 늘지 않음(홈페이지 CDN 4xx 경보)
+
+- 운영 버킷 이름과 CloudFront 배포 ID는 공개 저장소에 적지 않음([`conventions/doc-writing.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/conventions/doc-writing.md)). 비공개 위치는 engineering-playbook [`conventions/record-locations.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/conventions/record-locations.md)

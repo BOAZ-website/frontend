@@ -1,4 +1,5 @@
 name: Deploy WWW
+# 운영 절차(실패 단계별 조치, 잠금 수동 삭제 등): .github/www-deploy-runbook.md. 동작을 바꾸면 이 문서도 함께 고친다
 
 on:
   push:

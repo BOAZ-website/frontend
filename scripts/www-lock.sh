@@ -2,6 +2,7 @@
 # 배포·되돌리기가 같은 버킷을 동시에 바꾸지 않도록 S3 객체(_deploys/lock)를 잠금으로 쓴다.
 # 사용: BUCKET=... GITHUB_RUN_ID=... scripts/www-lock.sh acquire|release
 # 조건부 쓰기(--if-none-match, --if-match)가 필요하므로 이를 지원하는 aws CLI(v2 최신)가 있어야 한다.
+# 운영 절차(실패 단계별 조치, 잠금 수동 삭제 등): .github/www-deploy-runbook.md. 동작을 바꾸면 이 문서도 함께 고친다
 set -euo pipefail
 
 : "${BUCKET:?BUCKET 필요}" "${GITHUB_RUN_ID:?GITHUB_RUN_ID 필요}"
