@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
+import { instance, IS_MOCK_API } from '@/shared/api/client';
+import { END_POINT } from '@/shared/api/end-point';
 import { saveDraftApi } from '@/shared/api/recruitment';
 import type { DraftRequest } from '@/shared/api/types';
+import { tokenStorage } from '@/shared/auth/token-storage';
 
 const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
 const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
+const KEEPALIVE_BODY_LIMIT = 60000; // keepalive 요청 본문 한도(64KiB)보다 조금 낮게 둠
 
 interface UsePutDraftParams {
   recruitmentId: number;
@@ -29,11 +33,50 @@ export const usePutDraft = ({
   // 제출 중에는 자동 저장을 멈춤. 늦게 끝난 임시저장이 제출한 답변을 덮어쓰지 않게 함
   const pausedRef = useRef(false);
   const inflightRef = useRef<Promise<unknown> | null>(null);
+  const enabledRef = useRef(enabled);
+  // pagehide와 visibilitychange가 닫을 때 연달아 발생하고 탭 전환마다 hidden이 오므로 같은 본문을 다시 보내지 않음
+  const lastFlushedRef = useRef<string | null>(null);
 
   // 항상 최신 draft를 참조하도록 업데이트
   useEffect(() => {
     draftRef.current = draft;
-  }, [draft]);
+    enabledRef.current = enabled;
+  }, [draft, enabled]);
+
+  // 페이지를 떠나는 중에도 요청이 끝까지 나가도록 keepalive fetch로 보냄
+  // sendBeacon은 POST만 보내고 Authorization 헤더를 못 실어 PUT API에 쓸 수 없음
+  const flushDraft = useCallback(() => {
+    const token = tokenStorage.get();
+    if (!enabledRef.current || recruitmentId === 0 || pausedRef.current || IS_MOCK_API || !token) {
+      return;
+    }
+    const body = JSON.stringify(draftRef.current);
+    // 이미 저장한 내용이면 다시 보내지 않음. 크기를 넘으면 keepalive가 거부되므로 보내지 않음(로컬 초안은 남음)
+    if (
+      lastSavedRef.current === body ||
+      lastFlushedRef.current === body ||
+      new Blob([body]).size > KEEPALIVE_BODY_LIMIT
+    ) {
+      return;
+    }
+    lastFlushedRef.current = body;
+    const base = (instance.defaults.baseURL ?? '').replace(/\/$/, '');
+    const path = END_POINT.RECRUITMENT.PUT_DRAFT.replace('{recruitmentId}', String(recruitmentId));
+    try {
+      // 전송 성공 여부를 알 수 없어 lastSavedRef는 갱신하지 않음(다음 주기 저장이 다시 보냄)
+      fetch(`${base}/${path}`, {
+        method: 'PUT',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body,
+      }).catch(() => {});
+    } catch {
+      // 이탈 중 실패는 로컬 초안이 대신함
+    }
+  }, [recruitmentId]);
+
+  // 같은 앱 안의 화면 이동은 pagehide가 없어 언마운트 때 보냄
+  useEffect(() => flushDraft, [flushDraft]);
 
   useEffect(() => {
     return () => {
@@ -91,25 +134,22 @@ export const usePutDraft = ({
       putDraftIfChanged(draftRef.current);
     }, SYNC_INTERVAL_MS);
 
-    // 페이지 이탈 시 즉시 flush
-    const handleBeforeUnload = () => {
-      if (pausedRef.current) {
-        return;
+    // beforeunload는 모바일과 bfcache에서 불안정해 pagehide와 탭 숨김 때 보냄
+    const handleHidden = () => {
+      if (document.visibilityState === 'hidden') {
+        flushDraft();
       }
-      const url = `/api/v1/recruitment/${recruitmentId}/applications/draft`;
-      const blob = new Blob([JSON.stringify(draftRef.current)], {
-        type: 'application/json',
-      });
-      navigator.sendBeacon(url, blob);
     };
 
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', flushDraft);
+    document.addEventListener('visibilitychange', handleHidden);
 
     return () => {
       clearInterval(timer);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', flushDraft);
+      document.removeEventListener('visibilitychange', handleHidden);
     };
-  }, [enabled, recruitmentId, putDraftIfChanged]);
+  }, [enabled, recruitmentId, putDraftIfChanged, flushDraft]);
 
   // 임시저장 버튼 클릭 시 수동 저장
   const handleClickSaveDraft = () => {
