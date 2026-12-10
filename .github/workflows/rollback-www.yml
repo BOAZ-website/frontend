@@ -1,6 +1,7 @@
 name: Rollback WWW
 
 # 빌드 없이 S3의 _deploys/<배포 ID>/ 사본을 루트로 되돌린다 (deploy-www.yml이 배포마다 남김)
+# 운영 절차(실패 단계별 조치, 잠금 수동 삭제 등): .github/www-deploy-runbook.md. 동작을 바꾸면 이 문서도 함께 고친다
 on:
   workflow_dispatch:
     inputs:
