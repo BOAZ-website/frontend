@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { clearAllLocalDrafts } from '@/widgets/apply/model/apply-draft';
+import { clearAllLocalDrafts } from '@/shared/auth/local-draft-storage';
 import { tokenStorage } from '@/shared/auth/token-storage';
 
 interface AuthContextValue {

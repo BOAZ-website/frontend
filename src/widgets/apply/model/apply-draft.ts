@@ -1,7 +1,7 @@
 import { IS_MOCK_API } from '@/shared/api/client';
+import { DRAFT_KEY_PREFIX, removeLocalStorageKeys } from '@/shared/auth/local-draft-storage';
 import { tokenStorage } from '@/shared/auth/token-storage';
 
-const DRAFT_KEY_PREFIX = 'boaz-apply-draft-';
 // 사람 구분 없이 공고 ID만 쓰던 이전 키. 공용 PC에서 다른 사람 초안이 보이던 원인이라 지운다.
 const LEGACY_DRAFT_KEY = /^boaz-apply-draft-(mock-)?\d+$/;
 
@@ -14,33 +14,8 @@ const getDraftKey = (recruitmentId: number): string | null => {
     : null;
 };
 
-const removeKeys = (match: (key: string) => boolean) => {
-  // 삭제하면 인덱스가 밀리므로 키를 먼저 모은 뒤 지운다.
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && match(key)) {
-      keys.push(key);
-    }
-  }
-  keys.forEach((key) => localStorage.removeItem(key));
-};
-
-export const clearAllLocalDrafts = (): void => {
-  try {
-    removeKeys((key) => key.startsWith(DRAFT_KEY_PREFIX));
-  } catch {
-    // 저장소를 쓸 수 없으면 지울 것도 없음
-  }
-};
-
-export const clearLegacyLocalDrafts = (): void => {
-  try {
-    removeKeys((key) => LEGACY_DRAFT_KEY.test(key));
-  } catch {
-    // 저장소를 쓸 수 없으면 지울 것도 없음
-  }
-};
+export const clearLegacyLocalDrafts = (): void =>
+  removeLocalStorageKeys((key) => LEGACY_DRAFT_KEY.test(key));
 
 export interface LocalDraft {
   personalInfo: Record<string, unknown>;
