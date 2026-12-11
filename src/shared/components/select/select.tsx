@@ -1,7 +1,6 @@
 import {
   type KeyboardEvent,
   type ReactNode,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -12,13 +11,33 @@ import ChevronDownIcon from '@/shared/assets/icons/ic_chevron_down.svg?react';
 
 import * as styles from './select.css';
 
-interface SelectOption<T> {
+type SelectValue = string | number | undefined;
+
+const focusOption = (option: HTMLDivElement | null | undefined, list: HTMLDivElement | null) => {
+  if (!option || !list) {
+    return;
+  }
+  option.focus({ preventScroll: true });
+  const top =
+    option.getBoundingClientRect().top -
+    list.getBoundingClientRect().top +
+    list.scrollTop -
+    list.clientTop;
+  const bottom = top + option.offsetHeight;
+  if (top < list.scrollTop) {
+    list.scrollTop = top;
+  } else if (bottom > list.scrollTop + list.clientHeight) {
+    list.scrollTop = bottom - list.clientHeight;
+  }
+};
+
+interface SelectOption<T extends SelectValue> {
   value: T;
   label: string;
   icon?: ReactNode;
 }
 
-interface SelectProps<T> {
+interface SelectProps<T extends SelectValue> {
   label: string;
   value: T;
   options: SelectOption<T>[];
@@ -28,7 +47,7 @@ interface SelectProps<T> {
   placement?: 'filter' | 'below';
 }
 
-const Select = <T,>({
+const Select = <T extends SelectValue>({
   label,
   value,
   options,
@@ -42,12 +61,21 @@ const Select = <T,>({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const interactionRef = useRef<'keyboard' | 'pointer'>('keyboard');
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const selectedIndex = options.findIndex((option) => Object.is(option.value, value));
   const selected = options[selectedIndex];
   const currentIndex = Math.min(activeIndex, options.length - 1);
   const displayedLabel = triggerLabel ?? selected?.label ?? label;
+  const accessibleLabel =
+    triggerLabel && triggerLabel !== label
+      ? triggerLabel
+      : `${label} ${selected?.label ?? displayedLabel}`;
+
+  if (isOpen && options.length === 0) {
+    setIsOpen(false);
+  }
 
   const close = (restoreFocus = false) => {
     setIsOpen(false);
@@ -61,40 +89,16 @@ const Select = <T,>({
       return;
     }
     setActiveIndex(Math.max(0, selectedIndex));
+    interactionRef.current = 'keyboard';
     setIsOpen(true);
   };
 
   useLayoutEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || interactionRef.current === 'pointer') {
       return;
     }
-    const option = optionRefs.current[currentIndex];
-    const list = listRef.current;
-    if (!option || !list) {
-      return;
-    }
-    option.focus({ preventScroll: true });
-    const top = option.offsetTop;
-    const bottom = top + option.offsetHeight;
-    if (top < list.scrollTop) {
-      list.scrollTop = top;
-    } else if (bottom > list.scrollTop + list.clientHeight) {
-      list.scrollTop = bottom - list.clientHeight;
-    }
+    focusOption(optionRefs.current[currentIndex], listRef.current);
   }, [isOpen, currentIndex, options.length]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [isOpen]);
 
   const select = (index: number) => {
     const option = options[index];
@@ -109,22 +113,27 @@ const Select = <T,>({
     if (!isOpen) {
       return;
     }
+    interactionRef.current = 'keyboard';
+    const move = (index: number) => {
+      setActiveIndex(index);
+      focusOption(optionRefs.current[index], listRef.current);
+    };
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
-        setActiveIndex(Math.min(currentIndex + 1, options.length - 1));
+        move(Math.min(currentIndex + 1, options.length - 1));
         break;
       case 'ArrowUp':
         event.preventDefault();
-        setActiveIndex(Math.max(currentIndex - 1, 0));
+        move(Math.max(currentIndex - 1, 0));
         break;
       case 'Home':
         event.preventDefault();
-        setActiveIndex(0);
+        move(0);
         break;
       case 'End':
         event.preventDefault();
-        setActiveIndex(options.length - 1);
+        move(options.length - 1);
         break;
       case 'Enter':
       case ' ':
@@ -137,20 +146,23 @@ const Select = <T,>({
         close(true);
         break;
       case 'Tab':
-        if (event.shiftKey ? currentIndex > 0 : currentIndex < options.length - 1) {
-          event.preventDefault();
-          setActiveIndex(currentIndex + (event.shiftKey ? -1 : 1));
-        } else {
-          // 목록 끝에서는 버튼 위치에서 기본 Tab 이동을 이어 간다.
-          close(true);
-        }
+        // 버튼 위치에서 브라우저의 다음·이전 Tab 이동을 이어 간다.
+        close(true);
         break;
     }
   };
 
   return (
     <>
-      {isOpen && <div className={styles.backdrop} onClick={() => close(true)} />}
+      {isOpen && (
+        <div
+          className={styles.backdrop}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            close(true);
+          }}
+        />
+      )}
       <div
         className={styles.container}
         ref={containerRef}
@@ -166,7 +178,7 @@ const Select = <T,>({
           id={`${id}-trigger`}
           type="button"
           className={styles.trigger}
-          aria-label={`${label} ${selected?.label ?? displayedLabel}`}
+          aria-label={accessibleLabel}
           aria-expanded={isOpen}
           aria-haspopup="listbox"
           aria-controls={isOpen ? `${id}-list` : undefined}
@@ -207,6 +219,7 @@ const Select = <T,>({
                 className={styles.option}
                 onPointerMove={(event) => {
                   if (event.pointerType !== 'touch') {
+                    interactionRef.current = 'pointer';
                     setActiveIndex(index);
                   }
                 }}

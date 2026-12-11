@@ -31,6 +31,10 @@ export const trigger = style({
   whiteSpace: 'nowrap',
   selectors: {
     '&:hover, &:focus-visible': { backgroundColor: themeVars.color.grayscale[800] },
+    '&:focus-visible:not([aria-expanded="true"])': {
+      outline: `2px solid ${themeVars.color.grayscale[100]}`,
+      outlineOffset: '3px',
+    },
   },
   '@media': {
     [media.mobile]: {
@@ -89,7 +93,10 @@ export const option = style({
   outline: 'none',
   selectors: {
     '&[aria-selected="true"]': { color: themeVars.color.primary[100] },
-    '&[data-active="true"]': { backgroundColor: themeVars.color.grayscale[800] },
+    '&[data-active="true"]': {
+      backgroundColor: themeVars.color.grayscale[600],
+      color: themeVars.color.grayscale.white,
+    },
   },
   '@media': {
     [media.mobile]: { ...typography.body6_rg_12, padding: '0.8rem 1.2rem' },
@@ -99,5 +106,10 @@ export const option = style({
   },
 });
 
-export const chevronIcon = style({ flexShrink: 0, width: '1.6rem', height: '1.6rem' });
+export const chevronIcon = style({
+  flexShrink: 0,
+  width: '1.6rem',
+  height: '1.6rem',
+  selectors: { [`${trigger}[aria-expanded="true"] &`]: { transform: 'rotate(180deg)' } },
+});
 export const mobileHiddenLabel = style({ '@media': { [media.mobile]: { display: 'none' } } });
