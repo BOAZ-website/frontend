@@ -8,7 +8,11 @@ import {
   MONTHS,
   SEMESTERS,
 } from '@/widgets/apply/apply-dropdown';
-import { usePersonalInfoForm } from '@/widgets/apply/model/use-personal-info-form';
+import {
+  hasValidBirthDate,
+  hasValidDates,
+  usePersonalInfoForm,
+} from '@/widgets/apply/model/use-personal-info-form';
 import TableQuestion from '@/widgets/apply/ui/table-question';
 import type { MilitaryStatus, QuestionResponse, Track } from '@/shared/api/types';
 import ArrowRight from '@/shared/assets/icons/ic_arrow_right.svg?react';
@@ -141,6 +145,10 @@ const PersonalInfoSection = ({
           : null
       : null;
 
+  // 세 칸을 모두 골랐는데 달력에 없는 날짜(2월 30일 등)인 경우
+  const isNonexistentBirthDate =
+    !!form.birthYear && !!form.birthMonth && !!form.birthDay && !hasValidBirthDate(form);
+
   const handleNext = () => {
     setSubmitted(true);
     const hasEmptyRequired = [form.name, form.email, form.phone, form.university, form.major].some(
@@ -177,6 +185,7 @@ const PersonalInfoSection = ({
       form.gradSchoolPlan === null ||
       !form.academicGrade ||
       !form.semester ||
+      !hasValidDates(form) ||
       hasNoInterviewAnswer
     ) {
       window.alert(
@@ -241,7 +250,7 @@ const PersonalInfoSection = ({
                 label="일"
                 options={DAYS}
                 defaultValue={form.birthDay}
-                isError={submitted && !form.birthDay}
+                isError={submitted && (!form.birthDay || isNonexistentBirthDate)}
                 onChange={(v) => setField('birthDay', v)}
               />
             </div>
@@ -249,6 +258,10 @@ const PersonalInfoSection = ({
           <RowFieldError
             show={submitted}
             emptyColumns={[!form.birthYear, !form.birthMonth, !form.birthDay]}
+          />
+          <FieldError
+            show={submitted && isNonexistentBirthDate}
+            message="존재하지 않는 날짜입니다."
           />
         </div>
       </section>

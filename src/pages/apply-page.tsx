@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router';
 
-import { MONTHS } from '@/widgets/apply/apply-dropdown';
+import { BIRTH_YEARS, DAYS, GRADUATION_YEARS, MONTHS } from '@/widgets/apply/apply-dropdown';
 import { loadLocalDraft } from '@/widgets/apply/model/apply-draft';
 import {
   parseBirthDate,
@@ -12,7 +12,13 @@ import {
 import { APPLY_QUERY_OPTIONS } from '@/widgets/apply/model/query-options';
 import { useGetDraft } from '@/widgets/apply/model/use-get-draft';
 import type { PersonalInfoForm } from '@/widgets/apply/model/use-personal-info-form';
-import { usePersonalInfoForm } from '@/widgets/apply/model/use-personal-info-form';
+import {
+  hasValidBirthDate,
+  hasValidDates,
+  hasValidGraduationDate,
+  keepIfOption,
+  usePersonalInfoForm,
+} from '@/widgets/apply/model/use-personal-info-form';
 import { usePutDraft } from '@/widgets/apply/model/use-put-draft';
 import { useSaveDraft } from '@/widgets/apply/model/use-save-draft';
 import { useSubmitApplication } from '@/widgets/apply/model/use-submit-application';
@@ -102,14 +108,14 @@ const ApplyPage = () => {
       }
       if (d.birth_date) {
         const { birthYear, birthMonth, birthDay } = parseBirthDate(d.birth_date);
-        personalInfo.setField('birthYear', birthYear);
-        personalInfo.setField('birthMonth', birthMonth);
-        personalInfo.setField('birthDay', birthDay);
+        personalInfo.setField('birthYear', keepIfOption(BIRTH_YEARS, birthYear));
+        personalInfo.setField('birthMonth', keepIfOption(MONTHS, birthMonth));
+        personalInfo.setField('birthDay', keepIfOption(DAYS, birthDay));
       }
       if (d.graduation_date) {
         const { graduationYear, graduationMonth } = parseGraduationDate(d.graduation_date);
-        personalInfo.setField('graduationYear', graduationYear);
-        personalInfo.setField('graduationMonth', graduationMonth);
+        personalInfo.setField('graduationYear', keepIfOption(GRADUATION_YEARS, graduationYear));
+        personalInfo.setField('graduationMonth', keepIfOption(MONTHS, graduationMonth));
       }
       if (d.last_semester) {
         const { academicGrade, semester } = parseLastSemester(d.last_semester);
@@ -166,23 +172,21 @@ const ApplyPage = () => {
         personalInfo.setField('gradSchoolPlan', p.gradSchoolPlan);
       }
       if (p.birthYear) {
-        personalInfo.setField('birthYear', p.birthYear);
+        personalInfo.setField('birthYear', keepIfOption(BIRTH_YEARS, p.birthYear));
       }
       // 이전 버전이 저장한 로컬 초안에는 "0월"이 있을 수 있어, 1~12월이 아니면 빈 값으로 넣어 다시 고르게 함
       if (p.birthMonth) {
-        personalInfo.setField('birthMonth', MONTHS.includes(p.birthMonth) ? p.birthMonth : '');
+        personalInfo.setField('birthMonth', keepIfOption(MONTHS, p.birthMonth));
       }
       if (p.birthDay) {
-        personalInfo.setField('birthDay', p.birthDay);
+        // 이전 버전이 저장한 로컬 초안에 목록에 없는 일이 있으면 빈 값으로 넣어 다시 고르게 함
+        personalInfo.setField('birthDay', keepIfOption(DAYS, p.birthDay));
       }
       if (p.graduationYear) {
-        personalInfo.setField('graduationYear', p.graduationYear);
+        personalInfo.setField('graduationYear', keepIfOption(GRADUATION_YEARS, p.graduationYear));
       }
       if (p.graduationMonth) {
-        personalInfo.setField(
-          'graduationMonth',
-          MONTHS.includes(p.graduationMonth) ? p.graduationMonth : ''
-        );
+        personalInfo.setField('graduationMonth', keepIfOption(MONTHS, p.graduationMonth));
       }
       if (p.academicGrade) {
         personalInfo.setField('academicGrade', p.academicGrade);
@@ -238,14 +242,10 @@ const ApplyPage = () => {
     ...(() => {
       try {
         const payload = personalInfo.toApiPayload();
-        // 월을 고르지 않으면 "-00"이 되므로 01~12월만 서버 임시저장으로 보낸다.
-        const isValidDate = (s: string) => /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(s);
-        const isValidMonth = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+        // 비었거나 일부만 골랐거나 없는 날짜면 "-00" 같은 값이 되므로 서버 임시저장으로 보내지 않는다.
         return {
-          birth_date: isValidDate(payload.birth_date) ? payload.birth_date : undefined,
-          graduation_date: isValidMonth(payload.graduation_date)
-            ? payload.graduation_date
-            : undefined,
+          birth_date: hasValidBirthDate(form) ? payload.birth_date : undefined,
+          graduation_date: hasValidGraduationDate(form) ? payload.graduation_date : undefined,
           last_semester: payload.last_semester > 0 ? payload.last_semester : undefined,
         };
       } catch {
@@ -321,14 +321,7 @@ const ApplyPage = () => {
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
     // (학년·학기가 비면 last_semester가 음수로 계산됨)
-    const hasInvalidField =
-      !form.birthYear ||
-      !MONTHS.includes(form.birthMonth) ||
-      !form.birthDay ||
-      !form.graduationYear ||
-      !MONTHS.includes(form.graduationMonth) ||
-      !form.academicGrade ||
-      !form.semester;
+    const hasInvalidField = !hasValidDates(form) || !form.academicGrade || !form.semester;
     if (hasInvalidField) {
       alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
       setShowPersonalInfoErrors(true);
