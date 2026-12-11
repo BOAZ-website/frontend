@@ -13,8 +13,8 @@ import { APPLY_QUERY_OPTIONS } from '@/widgets/apply/model/query-options';
 import { useGetDraft } from '@/widgets/apply/model/use-get-draft';
 import type { PersonalInfoForm } from '@/widgets/apply/model/use-personal-info-form';
 import {
+  getInvalidApplyFields,
   hasValidBirthDate,
-  hasValidDates,
   hasValidGraduationDate,
   keepIfOption,
   usePersonalInfoForm,
@@ -57,6 +57,20 @@ const ApplyPage = () => {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [currentStep]);
+
+  // 제출 직전 검사에 걸려 1단계로 돌아온 뒤 첫 번째 잘못된 항목으로 이동할 대상
+  const pendingFocusRef = useRef<string | null>(null);
+
+  // 위의 맨 위로 스크롤 effect보다 뒤에 선언해야 그 스크롤에 덮이지 않음
+  useEffect(() => {
+    if (currentStep !== 1 || !pendingFocusRef.current) {
+      return;
+    }
+    const target = document.getElementById(`apply-field-${pendingFocusRef.current}`);
+    pendingFocusRef.current = null;
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
   }, [currentStep]);
 
   const draftQueryState = useGetDraft(recruitmentId);
@@ -321,9 +335,12 @@ const ApplyPage = () => {
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
     // (학년·학기가 비면 last_semester가 음수로 계산됨)
-    const hasInvalidField = !hasValidDates(form) || !form.academicGrade || !form.semester;
-    if (hasInvalidField) {
-      alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
+    const invalidFields = getInvalidApplyFields(form);
+    if (invalidFields.length > 0) {
+      alert(
+        `입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.\n확인할 항목: ${invalidFields.map((f) => f.label).join('·')}`
+      );
+      pendingFocusRef.current = invalidFields[0]?.id ?? null;
       setShowPersonalInfoErrors(true);
       setCurrentStep(1);
       return;
