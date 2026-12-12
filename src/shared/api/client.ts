@@ -123,20 +123,34 @@ instance.interceptors.response.use(
       }
 
       isRefreshing = true;
+      // 갱신을 시작한 세션. 갱신 중 다른 탭에서 세션이 바뀌면 결과를 이 세션에 반영하지 않음
+      const startToken = tokenStorage.get();
 
       try {
         const response = await instance.post<{ data: { access_token: string } }>(
           '/api/v1/auth/user/refresh'
         );
         const newToken = response.data.data.access_token;
+        const startUser = tokenStorage.getUserIdOf(startToken);
+        if (
+          tokenStorage.get() !== startToken ||
+          (startUser !== null && tokenStorage.getUserIdOf(newToken) !== startUser)
+        ) {
+          const changed = new AccountChangedError();
+          flushQueue(null, changed);
+          return Promise.reject(changed);
+        }
         tokenStorage.set(newToken);
         flushQueue(newToken);
       } catch (refreshError) {
         flushQueue(null, refreshError);
-        tokenStorage.remove();
+        // 다른 세션으로 바뀐 뒤의 실패라면 그 세션의 토큰을 지우거나 이동시키지 않음
+        if (tokenStorage.get() === startToken) {
+          tokenStorage.remove();
 
-        if (!import.meta.env.DEV) {
-          window.location.href = '/';
+          if (!import.meta.env.DEV) {
+            window.location.href = '/';
+          }
         }
 
         return Promise.reject(refreshError);
