@@ -296,7 +296,7 @@ const ApplyPage = () => {
     enabled: isRestoredOrEmpty && currentStep > 0,
   });
 
-  const submitMutation = useSubmitApplication(recruitmentId, () => {
+  const submitMutation = useSubmitApplication(recruitmentId, ownerId, () => {
     // 제출한 내용이 브라우저에 남지 않게 지움. 대기 중인 저장이 다시 쓰지 못하게 먼저 버림
     discardLocalDraft();
     clearLocalDraft(recruitmentId, ownerId);

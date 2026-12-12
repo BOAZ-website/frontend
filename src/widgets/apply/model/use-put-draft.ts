@@ -88,6 +88,7 @@ export const usePutDraft = ({
   // 페이지를 떠나는 중에도 요청이 끝까지 나가도록 keepalive fetch로 보냄
   // sendBeacon은 POST만 보내고 Authorization 헤더를 못 실어 PUT API에 쓸 수 없음
   const flushDraft = useCallback(() => {
+    // 보내는 토큰과 같은 문자열에서 계정을 읽음
     const token = tokenStorage.get();
     if (
       !enabledRef.current ||
@@ -95,7 +96,7 @@ export const usePutDraft = ({
       pausedRef.current ||
       IS_MOCK_API ||
       !token ||
-      tokenStorage.getUserId() !== ownerId
+      tokenStorage.getUserIdOf(token) !== ownerId
     ) {
       return;
     }
@@ -141,7 +142,7 @@ export const usePutDraft = ({
   }, []);
 
   const { mutateAsync: putDraft, isPending: isPutDraftPending } = useMutation({
-    mutationFn: (data: DraftRequest) => saveDraftApi(recruitmentId, data),
+    mutationFn: (data: DraftRequest) => saveDraftApi(recruitmentId, data, ownerId),
     onSuccess: (_, data) => {
       lastSavedRef.current = JSON.stringify(data);
       // 정상 저장이 서버 내용을 바꿨으므로 이전 이탈 전송 기록은 더 이상 서버 상태가 아님

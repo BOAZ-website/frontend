@@ -19,6 +19,8 @@ const readUserId = (token: string | null): string | null => {
 };
 
 export const tokenStorage = {
+  // 보내는 토큰 문자열에서 계정을 바로 읽어, 읽는 시점 사이에 저장소가 바뀌어도 어긋나지 않게 함
+  getUserIdOf: readUserId,
   getUserId: () => readUserId(localStorage.getItem(ACCESS_TOKEN_KEY)),
   get: () => localStorage.getItem(ACCESS_TOKEN_KEY),
   set: (token: string) => localStorage.setItem(ACCESS_TOKEN_KEY, token),

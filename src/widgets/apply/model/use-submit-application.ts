@@ -4,12 +4,16 @@ import { useNavigate } from 'react-router-dom';
 import { AccountChangedError } from '@/shared/api/client';
 import { submitApplication } from '@/shared/api/recruitment';
 
-export const useSubmitApplication = (recruitmentId: number, onSubmitted?: () => void) => {
+export const useSubmitApplication = (
+  recruitmentId: number,
+  ownerId: string | null,
+  onSubmitted?: () => void
+) => {
   const navigate = useNavigate();
 
   return useMutation({
     mutationFn: (data: Parameters<typeof submitApplication>[1]) =>
-      submitApplication(recruitmentId, data),
+      submitApplication(recruitmentId, data, ownerId),
     onSuccess: () => {
       // navigate 전에 호출함. mutate의 콜백은 화면이 언마운트되면 실행되지 않음
       onSubmitted?.();

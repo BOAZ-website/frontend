@@ -3,9 +3,16 @@ import axios from 'axios';
 import { tokenStorage } from '@/shared/auth/token-storage';
 
 declare module 'axios' {
+  interface AxiosRequestConfig {
+    // 호출자가 명시하는 요청 주인. 지원서 데이터 요청은 화면이 고정한 계정을 직접 넘김
+    _ownerId?: string | null;
+    // true이면 주인을 알 수 없을 때(null) 보내지 않음. 지원서 데이터가 계정 식별 없이 나가지 않게 함
+    _ownerRequired?: boolean;
+  }
   interface InternalAxiosRequestConfig {
     // 요청을 만든 시점의 로그인 계정. 키가 없으면 아직 고정 전, null이면 비로그인으로 고정
     _ownerId?: string | null;
+    _ownerRequired?: boolean;
   }
 }
 
@@ -41,15 +48,20 @@ if (IS_MOCK_API) {
 }
 
 instance.interceptors.request.use((config) => {
+  // 토큰을 한 번만 읽어 계정 비교와 헤더에 같은 값을 씀
+  const token = tokenStorage.get();
+  const tokenOwner = tokenStorage.getUserIdOf(token);
   // 처음 만들 때 계정을 고정하고, 재시도를 포함해 매번 보내기 직전에 현재 계정과 비교함
   if (!('_ownerId' in config)) {
-    config._ownerId = tokenStorage.getUserId();
+    config._ownerId = tokenOwner;
   }
-  if (config._ownerId != null && tokenStorage.getUserId() !== config._ownerId) {
+  if (config._ownerRequired && config._ownerId == null) {
+    return Promise.reject(new AccountChangedError());
+  }
+  if (config._ownerId != null && tokenOwner !== config._ownerId) {
     return Promise.reject(new AccountChangedError());
   }
   const isRefreshEndpoint = config.url?.includes('/auth/user/refresh');
-  const token = tokenStorage.get();
   if (token && !isRefreshEndpoint) {
     config.headers['Authorization'] = `Bearer ${token}`;
   }

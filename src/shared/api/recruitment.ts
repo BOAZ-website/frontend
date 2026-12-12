@@ -24,11 +24,13 @@ export const getQuestions = async (
 
 export const submitApplication = async (
   recruitmentId: number,
-  data: ApplicationRequest
+  data: ApplicationRequest,
+  ownerId: string | null
 ): Promise<ApplicationResponse> =>
   post<ApplicationResponse>(
     END_POINT.RECRUITMENT.POST_APPLICATION.replace('{recruitmentId}', String(recruitmentId)),
-    data
+    data,
+    { _ownerId: ownerId, _ownerRequired: true }
   );
 export const getMyApplication = async (recruitmentId: number): Promise<MyApplicationResponse> =>
   get<MyApplicationResponse>(
@@ -40,9 +42,11 @@ export const postSubscription = async (data: SubscriptionRequest): Promise<Subsc
 
 export const saveDraftApi = async (
   recruitmentId: number,
-  data: DraftRequest
+  data: DraftRequest,
+  ownerId: string | null
 ): Promise<{ applicant_id: number }> =>
   put<{ applicant_id: number }>(
     END_POINT.RECRUITMENT.PUT_DRAFT.replace('{recruitmentId}', String(recruitmentId)),
-    data
+    data,
+    { _ownerId: ownerId, _ownerRequired: true }
   );
