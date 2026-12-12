@@ -32,9 +32,13 @@ export const submitApplication = async (
     data,
     { _ownerId: ownerId, _ownerRequired: true }
   );
-export const getMyApplication = async (recruitmentId: number): Promise<MyApplicationResponse> =>
+export const getMyApplication = async (
+  recruitmentId: number,
+  ownerId: string | null
+): Promise<MyApplicationResponse> =>
   get<MyApplicationResponse>(
-    END_POINT.RECRUITMENT.GET_MY_APPLICATION.replace('{recruitmentId}', String(recruitmentId))
+    END_POINT.RECRUITMENT.GET_MY_APPLICATION.replace('{recruitmentId}', String(recruitmentId)),
+    { _ownerId: ownerId, _ownerRequired: true }
   );
 
 export const postSubscription = async (data: SubscriptionRequest): Promise<SubscriptionResponse> =>

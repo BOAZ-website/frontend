@@ -6,8 +6,9 @@ import { HTTP_STATUS } from '@/shared/constant/http-status';
 import { isAxiosError } from '@/shared/utils/is-axios-error';
 
 export const DRAFT_QUERY_KEY = {
-  MY_APPLICATION: (recruitmentId: number) =>
-    ['recruitment', 'my-application', recruitmentId] as const,
+  // 계정마다 캐시를 나눠 다른 계정의 초안이 섞이지 않게 함
+  MY_APPLICATION: (recruitmentId: number, ownerId: string | null) =>
+    ['recruitment', 'my-application', recruitmentId, ownerId] as const,
 };
 
 export type DraftQueryState =
@@ -16,10 +17,10 @@ export type DraftQueryState =
   | { state: 'submitted' } // 제출 완료
   | { state: 'draft'; data: MyApplicationResponse }; // draft 복원
 
-export const useGetDraft = (recruitmentId: number): DraftQueryState => {
+export const useGetDraft = (recruitmentId: number, ownerId: string | null): DraftQueryState => {
   const { data, isLoading, error } = useQuery<MyApplicationResponse>({
-    queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId),
-    queryFn: () => getMyApplication(recruitmentId),
+    queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId, ownerId),
+    queryFn: () => getMyApplication(recruitmentId, ownerId),
     enabled: recruitmentId > 0,
     refetchOnWindowFocus: false,
     retry: false,

@@ -66,7 +66,7 @@ const ApplyPage = () => {
     clearLegacyLocalDrafts();
   }, []);
 
-  const draftQueryState = useGetDraft(recruitmentId);
+  const draftQueryState = useGetDraft(recruitmentId, ownerId);
   const draftRestoredRef = useRef(false);
 
   useEffect(() => {
