@@ -297,8 +297,18 @@ const ApplyPage = () => {
   );
   const trackQuestions = allQuestions.filter((q) => q.category !== 'COMMON');
 
+  // 연타 방지용 동기 가드는 ref, 화면 표시는 state로 나눔(ref는 다시 그리지 않음)
+  const isSubmittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleNext = () => setCurrentStep((prev) => Math.min(prev + 1, LAST_STEP));
-  const handlePrev = () => setCurrentStep((prev) => Math.max(prev - 1, 0));
+  const handlePrev = () => {
+    // 제출 중 이전 단계로 가면 제출한 답변과 화면이 어긋남
+    if (isSubmittingRef.current) {
+      return;
+    }
+    setCurrentStep((prev) => Math.max(prev - 1, 0));
+  };
 
   const setAnswer = (questionId: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [questionId]: value }));
@@ -312,8 +322,6 @@ const ApplyPage = () => {
     personalInfo.setField('track', selectedTrack);
     handleNext();
   };
-
-  const isSubmittingRef = useRef(false);
 
   const handleSubmit = async () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
@@ -333,9 +341,11 @@ const ApplyPage = () => {
       return;
     }
     isSubmittingRef.current = true;
+    setIsSubmitting(true);
     // 자동 임시저장과 제출이 겹치면 늦게 끝난 임시저장이 제출한 답변을 덮어쓸 수 있어, 저장을 멈추고 끝나기를 기다린 뒤 제출함
     const release = () => {
       isSubmittingRef.current = false;
+      setIsSubmitting(false);
       resumeDraft();
     };
     try {
@@ -393,6 +403,7 @@ const ApplyPage = () => {
         onSaveDraft={handleClickSaveDraft}
         isSavePending={isPutDraftPending}
         isSaveSuccess={isSaveSuccess}
+        disabled={isSubmitting}
       />
 
       <section className={styles.content}>
@@ -450,6 +461,7 @@ const ApplyPage = () => {
             onPrev={handlePrev}
             onNext={() => void handleSubmit()}
             nextLabel="제출하기"
+            isSubmitting={isSubmitting}
             track={track ?? undefined}
             term={status?.term}
           />
