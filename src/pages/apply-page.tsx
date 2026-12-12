@@ -3,7 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate } from 'react-router';
 
 import { BIRTH_YEARS, DAYS, GRADUATION_YEARS, MONTHS } from '@/widgets/apply/apply-dropdown';
-import { loadLocalDraft } from '@/widgets/apply/model/apply-draft';
+import {
+  clearLegacyLocalDrafts,
+  clearLocalDraft,
+  loadLocalDraft,
+} from '@/widgets/apply/model/apply-draft';
 import {
   parseBirthDate,
   parseGraduationDate,
@@ -27,7 +31,9 @@ import ApplyTitleSection from '@/widgets/apply/ui/apply-title-section';
 import PersonalInfoSection from '@/widgets/apply/ui/personal-info-section';
 import QuestionSection from '@/widgets/apply/ui/question-section/question-section';
 import { RECRUITMENT_QUERY_OPTIONS } from '@/widgets/recruiting/model/recruitment.query-options';
+import { AccountChangedError } from '@/shared/api/client';
 import type { AnswerRequest, ApplicationRequest, DraftRequest, Track } from '@/shared/api/types';
+import { tokenStorage } from '@/shared/auth/token-storage';
 import { useRecruitmentDeadline } from '@/shared/queries/use-recruitment-deadline';
 import { useRecruitmentStatus } from '@/shared/queries/use-recruitment-status';
 import { ROUTE_PATH } from '@/shared/router/paths';
@@ -59,7 +65,14 @@ const ApplyPage = () => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [currentStep]);
 
-  const draftQueryState = useGetDraft(recruitmentId);
+  // 이 화면을 연 사용자를 고정함. 다른 탭에서 계정을 바꿔도 초안이 다른 사람 것으로 섞이지 않게 함
+  const [ownerId] = useState(() => tokenStorage.getUserId());
+
+  useEffect(() => {
+    clearLegacyLocalDrafts();
+  }, []);
+
+  const draftQueryState = useGetDraft(recruitmentId, ownerId);
   const draftRestoredRef = useRef(false);
 
   useEffect(() => {
@@ -71,6 +84,8 @@ const ApplyPage = () => {
     }
 
     if (draftQueryState.state === 'submitted') {
+      // 서버에 제출이 끝난 사람의 로컬 초안은 남겨 둘 이유가 없음
+      clearLocalDraft(recruitmentId, ownerId);
       return;
     }
 
@@ -138,7 +153,7 @@ const ApplyPage = () => {
     }
 
     if (draftQueryState.state === 'empty') {
-      const local = loadLocalDraft(recruitmentId);
+      const local = loadLocalDraft(recruitmentId, ownerId);
       if (!local) {
         return;
       }
@@ -199,7 +214,7 @@ const ApplyPage = () => {
         setAnswers(local.answers);
       }
     }
-  }, [draftQueryState, personalInfo, recruitmentId]);
+  }, [draftQueryState, personalInfo, recruitmentId, ownerId]);
 
   const { form } = personalInfo;
   const track = form.track;
@@ -260,7 +275,8 @@ const ApplyPage = () => {
     draftRestoredRef.current ||
     (draftQueryState.state !== 'loading' && draftQueryState.state === 'empty');
 
-  useSaveDraft({
+  const { discard: discardLocalDraft } = useSaveDraft({
+    ownerId,
     recruitmentId,
     personalInfo: form,
     answers,
@@ -274,12 +290,17 @@ const ApplyPage = () => {
     pauseAndWaitForDraft,
     resumeDraft,
   } = usePutDraft({
+    ownerId,
     recruitmentId,
     draft: draftPayload,
     enabled: isRestoredOrEmpty && currentStep > 0,
   });
 
-  const submitMutation = useSubmitApplication(recruitmentId);
+  const submitMutation = useSubmitApplication(recruitmentId, ownerId, () => {
+    // 제출한 내용이 브라우저에 남지 않게 지움. 대기 중인 저장이 다시 쓰지 못하게 먼저 버림
+    discardLocalDraft();
+    clearLocalDraft(recruitmentId, ownerId);
+  });
 
   // 면접 가능 시간 질문: COMMON TABLE multiple=true 인 질문을 step 1에 표시
   const interviewQuestion = allQuestions.find(
@@ -315,8 +336,16 @@ const ApplyPage = () => {
 
   const isSubmittingRef = useRef(false);
 
+  // 다른 탭에서 계정이 바뀌었다면 이 화면의 답변이 다른 사람 계정으로 제출될 수 있어 막음
+  const OWNER_CHANGED_MESSAGE =
+    '다른 계정으로 로그인되어 있어 제출하지 않았습니다. 지원서 화면을 다시 열어 주세요.';
+
   const handleSubmit = async () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
+      return;
+    }
+    if (tokenStorage.getUserId() !== ownerId) {
+      alert(OWNER_CHANGED_MESSAGE);
       return;
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
@@ -350,7 +379,21 @@ const ApplyPage = () => {
         alert('임시저장 응답이 늦어 제출하지 않았습니다. 잠시 후 다시 제출해 주세요.');
         return;
       }
-      submitMutation.mutate(payload, { onError: release });
+      // 확인창과 임시저장 대기 사이에 계정이 바뀔 수 있어 전송 직전에 한 번 더 확인함
+      if (tokenStorage.getUserId() !== ownerId) {
+        release();
+        alert(OWNER_CHANGED_MESSAGE);
+        return;
+      }
+      submitMutation.mutate(payload, {
+        onError: (error) => {
+          release();
+          // 입력은 그대로 두고 계정이 바뀌었음을 알림
+          if (error instanceof AccountChangedError) {
+            alert(OWNER_CHANGED_MESSAGE);
+          }
+        },
+      });
     } catch (error) {
       // 제출 요청을 만들기 전에 예외가 나면 제출 잠금과 자동 저장 정지를 풀어 다시 시도할 수 있게 함
       release();
