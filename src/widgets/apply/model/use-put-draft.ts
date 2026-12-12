@@ -11,6 +11,45 @@ const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
 const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
 const KEEPALIVE_BODY_LIMIT = 60000; // keepalive 요청 본문 한도(64KiB)보다 조금 낮게 둠
 
+// 이탈 시 keepalive 요청과 자동 저장 요청을 함께 추적해 제출·초안 조회가 모두 기다리게 함
+const pendingDraftSaves = new Set<Promise<unknown>>();
+
+// React Compiler가 훅 안에서 모듈 변수를 바꾸는 것을 막으므로 일반 함수로 분리
+const trackDraftSave = <T extends Promise<unknown>>(request: T): T => {
+  pendingDraftSaves.add(request);
+  const remove = () => {
+    pendingDraftSaves.delete(request);
+  };
+  request.then(remove, remove);
+  return request;
+};
+
+// 진행 중인 저장이 모두 끝날 때까지 기다림. 대기 중 새로 추가된 요청도 포함하며 상한을 넘기면 false
+export const waitForPendingDraftSaves = async (
+  limitMs: number = DRAFT_WAIT_LIMIT_MS
+): Promise<boolean> => {
+  const deadline = Date.now() + limitMs;
+  while (pendingDraftSaves.size > 0) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return false;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), remaining);
+    });
+    const result = await Promise.race([
+      Promise.allSettled([...pendingDraftSaves]).then(() => true as const),
+      timeout,
+    ]);
+    clearTimeout(timer);
+    if (!result) {
+      return false;
+    }
+  }
+  return true;
+};
+
 interface UsePutDraftParams {
   recruitmentId: number;
   draft: DraftRequest;
@@ -66,12 +105,16 @@ export const usePutDraft = ({
     const path = END_POINT.RECRUITMENT.PUT_DRAFT.replace('{recruitmentId}', String(recruitmentId));
     try {
       // 전송 성공 여부를 알 수 없어 lastSavedRef는 갱신하지 않음(다음 주기 저장이 다시 보냄)
-      fetch(`${base}/${path}`, {
-        method: 'PUT',
-        keepalive: true,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body,
-      }).catch(() => {});
+      // 응답이 오지 않아도 추적 목록에 남지 않도록 타임아웃을 둠
+      trackDraftSave(
+        fetch(`${base}/${path}`, {
+          method: 'PUT',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body,
+          signal: AbortSignal.timeout(DRAFT_WAIT_LIMIT_MS),
+        }).catch(() => {})
+      );
     } catch {
       // 이탈 중 실패는 로컬 초안이 대신함
     }
@@ -116,13 +159,15 @@ export const usePutDraft = ({
       ) {
         return;
       }
-      const request: Promise<unknown> = putDraft(data)
-        .catch(() => undefined)
-        .finally(() => {
-          if (inflightRef.current === request) {
-            inflightRef.current = null;
-          }
-        });
+      const request: Promise<unknown> = trackDraftSave(
+        putDraft(data)
+          .catch(() => undefined)
+          .finally(() => {
+            if (inflightRef.current === request) {
+              inflightRef.current = null;
+            }
+          })
+      );
       inflightRef.current = request;
     },
     [putDraft]
@@ -165,18 +210,9 @@ export const usePutDraft = ({
 
   // 제출 직전에 호출: 자동 저장을 멈추고 진행 중인 임시저장이 끝날 때까지 기다림
   // 응답이 오지 않는 임시저장에 제출이 묶이지 않게 기다리는 시간에 상한을 둠. 상한을 넘기면 false를 반환하고 제출하지 않음(늦게 끝난 저장이 덮어쓸 수 있어 그대로 제출하지 않음)
-  const pauseAndWaitForDraft = useCallback(async (): Promise<boolean> => {
+  const pauseAndWaitForDraft = useCallback((): Promise<boolean> => {
     pausedRef.current = true;
-    if (!inflightRef.current) {
-      return true;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), DRAFT_WAIT_LIMIT_MS);
-    });
-    const settled = await Promise.race([inflightRef.current.then(() => true as const), timeout]);
-    clearTimeout(timer);
-    return settled;
+    return waitForPendingDraftSaves();
   }, []);
 
   // 제출이 실패하면 자동 저장을 다시 켬
