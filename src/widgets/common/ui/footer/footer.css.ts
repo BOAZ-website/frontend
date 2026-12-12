@@ -1,4 +1,4 @@
-import { style, styleVariants } from '@vanilla-extract/css';
+import { globalStyle, style, styleVariants } from '@vanilla-extract/css';
 
 import { media } from '@/shared/styles/breakpoints';
 
@@ -18,6 +18,9 @@ export const container = style({
     },
   },
 });
+
+// 흰 배경 위에서는 stroke.focus(#68CBEC)가 1.85라 focus-inverse(#7A64F9, 4.18)를 씀
+globalStyle(`${container} :focus-visible`, { outlineColor: themeVars.color.primary[100] });
 
 export const desktopInner = style({
   display: 'flex',

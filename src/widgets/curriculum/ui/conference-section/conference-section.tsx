@@ -7,6 +7,7 @@ import conferenceThumbnail2 from '@/shared/assets/conference-banner-img/2.webp';
 import conferenceThumbnail3 from '@/shared/assets/conference-banner-img/3.webp';
 import RightArrowIcon from '@/shared/assets/icons/ic_arrow_right_black.svg?react';
 import Button from '@/shared/components/button/button';
+import usePrefersReducedMotion from '@/shared/hooks/use-prefers-reduced-motion';
 
 import * as styles from './conference-section.css';
 
@@ -18,22 +19,35 @@ const ConferenceSection = () => {
   const navigate = useNavigate();
   const [current, setCurrent] = useState(0);
   const [animated, setAnimated] = useState(true);
+  const reducedMotion = usePrefersReducedMotion();
+  // startTimer가 렌더 값에 묶이지 않도록 ref로 읽음(설정 변경은 아래 effect가 타이머를 다시 시작해 반영함)
+  const reducedMotionRef = useRef(reducedMotion);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = () => {
+    // 이미 돌고 있는 타이머를 먼저 멈춤. 복귀 대기 중 설정이 바뀌면 두 번 불려 타이머가 겹칠 수 있음
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    // 움직임 줄이기 설정이면 자동 넘김을 하지 않음
+    if (reducedMotionRef.current) {
+      return;
+    }
     timerRef.current = setInterval(() => {
       setCurrent((prev) => prev + 1);
     }, INTERVAL_MS);
   };
 
   useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
     startTimer();
     return () => {
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }
     };
-  }, []);
+  }, [reducedMotion]);
 
   useEffect(() => {
     if (current >= IMAGES.length) {
