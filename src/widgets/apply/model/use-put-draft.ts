@@ -10,6 +10,9 @@ import { tokenStorage } from '@/shared/auth/token-storage';
 const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
 const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
 const KEEPALIVE_BODY_LIMIT = 60000; // keepalive 요청 본문 한도(64KiB)보다 조금 낮게 둠
+// 응답이 끝내 오지 않는 저장이 제출을 계속 막지 않도록 추적에서 빼는 시간
+// 정상 저장 응답보다 충분히 길게 둠. 이보다 늦게 반영되는 저장은 서버에서 막음(BOAZ-website/backend#293)
+const DRAFT_TRACK_LIMIT_MS = 60000;
 
 // 이탈 시 keepalive 요청과 자동 저장 요청을 함께 추적해 제출·초안 조회가 모두 기다리게 함
 const pendingDraftSaves = new Set<Promise<unknown>>();
@@ -21,6 +24,7 @@ const trackDraftSave = <T extends Promise<unknown>>(request: T): T => {
     pendingDraftSaves.delete(request);
   };
   request.then(remove, remove);
+  setTimeout(remove, DRAFT_TRACK_LIMIT_MS);
   return request;
 };
 
@@ -78,6 +82,8 @@ export const usePutDraft = ({
   const enabledRef = useRef(enabled);
   // pagehide와 visibilitychange가 닫을 때 연달아 발생하고 탭 전환마다 hidden이 오므로 같은 본문을 다시 보내지 않음
   const lastFlushedRef = useRef<string | null>(null);
+  // 이탈 전송마다 늘림. 그 전에 시작한 일반 저장의 응답이 늦게 와도 저장 완료 표시를 덮지 않게 함
+  const flushGenRef = useRef(0);
 
   // 항상 최신 draft를 참조하도록 업데이트
   useEffect(() => {
@@ -110,6 +116,7 @@ export const usePutDraft = ({
       return;
     }
     lastFlushedRef.current = body;
+    flushGenRef.current += 1;
     // 서버가 방금 보낸 본문을 들고 있을 수 있어 "이미 저장함" 표시를 믿을 수 없음(A로 되돌린 뒤 이탈할 때 건너뛰지 않게)
     lastSavedRef.current = null;
     const base = (instance.defaults.baseURL ?? '').replace(/\/$/, '');
@@ -142,11 +149,15 @@ export const usePutDraft = ({
   }, []);
 
   const { mutateAsync: putDraft, isPending: isPutDraftPending } = useMutation({
-    mutationFn: (data: DraftRequest) => saveDraftApi(recruitmentId, data, ownerId),
-    onSuccess: (_, data) => {
-      lastSavedRef.current = JSON.stringify(data);
-      // 정상 저장이 서버 내용을 바꿨으므로 이전 이탈 전송 기록은 더 이상 서버 상태가 아님
-      lastFlushedRef.current = null;
+    mutationFn: ({ data }: { data: DraftRequest; flushGen: number }) =>
+      saveDraftApi(recruitmentId, data, ownerId),
+    onSuccess: (_, { data, flushGen }) => {
+      // 이 저장을 보낸 뒤 이탈 전송이 나갔다면 서버에는 이탈 전송 내용이 남아 있을 수 있어 기록하지 않음
+      if (flushGen === flushGenRef.current) {
+        lastSavedRef.current = JSON.stringify(data);
+        // 정상 저장이 서버 내용을 바꿨으므로 이전 이탈 전송 기록은 더 이상 서버 상태가 아님
+        lastFlushedRef.current = null;
+      }
       setIsSaveSuccess(true);
       if (successTimerRef.current) {
         clearTimeout(successTimerRef.current);
@@ -171,7 +182,7 @@ export const usePutDraft = ({
         return;
       }
       const request: Promise<unknown> = trackDraftSave(
-        putDraft(data)
+        putDraft({ data, flushGen: flushGenRef.current })
           .catch(() => undefined)
           .finally(() => {
             if (inflightRef.current === request) {
