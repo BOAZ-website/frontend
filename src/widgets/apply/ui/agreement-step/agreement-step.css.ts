@@ -60,6 +60,31 @@ export const footer = style({
   },
 });
 
+export const loadError = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '1.6rem',
+  ...typography.text_rg_14,
+  color: themeVars.color.error.red_100,
+});
+
+export const retryButton = style({
+  padding: 0,
+  border: 'none',
+  background: 'none',
+  font: 'inherit',
+  color: 'inherit',
+  textDecoration: 'underline',
+  cursor: 'pointer',
+  selectors: {
+    '&:disabled': {
+      cursor: 'not-allowed',
+      opacity: 0.5,
+    },
+  },
+});
+
 export const checkboxRow = style({
   display: 'flex',
   alignItems: 'center',

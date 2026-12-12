@@ -22,6 +22,7 @@ import {
 import { usePutDraft } from '@/widgets/apply/model/use-put-draft';
 import { useSaveDraft } from '@/widgets/apply/model/use-save-draft';
 import { useSubmitApplication } from '@/widgets/apply/model/use-submit-application';
+import type { DraftStatus } from '@/widgets/apply/ui/agreement-step/agreement-step';
 import AgreementStep from '@/widgets/apply/ui/agreement-step/agreement-step';
 import ApplyTitleSection from '@/widgets/apply/ui/apply-title-section';
 import PersonalInfoSection from '@/widgets/apply/ui/personal-info-section';
@@ -39,7 +40,11 @@ const STEPS = ['지원자 정보 입력', '공통 질문', '부문 질문', '추
 const LAST_STEP = STEPS.length;
 
 const ApplyPage = () => {
-  const { data: deadline } = useRecruitmentDeadline();
+  const {
+    data: deadline,
+    isError: isDeadlineError,
+    refetch: refetchDeadline,
+  } = useRecruitmentDeadline();
   const { data: status } = useRecruitmentStatus();
   const { data: recruitment } = useQuery(RECRUITMENT_QUERY_OPTIONS.DETAIL(status?.term));
   const recruitmentId = deadline?.recruitment_id ?? 0;
@@ -71,6 +76,11 @@ const ApplyPage = () => {
     }
 
     if (draftQueryState.state === 'submitted') {
+      return;
+    }
+
+    // 조회에 실패했으면 복원도 자동 저장도 시작하지 않고 재시도를 기다림
+    if (draftQueryState.state === 'error') {
       return;
     }
 
@@ -200,6 +210,17 @@ const ApplyPage = () => {
       }
     }
   }, [draftQueryState, personalInfo, recruitmentId]);
+
+  // 마감 조회가 실패하면 공고 ID를 영영 알 수 없어 loading에 머물므로 error로 보고 다시 시도하게 함
+  // (데이터 없이 다시 조회하면 쿼리가 pending으로 돌아가 loading 표시로 바뀜)
+  const isDeadlineFailed = deadline ? !deadline.recruitment_id : isDeadlineError;
+  const draftStatus: DraftStatus = isDeadlineFailed
+    ? 'error'
+    : recruitmentId === 0 || draftQueryState.state === 'loading'
+      ? 'loading'
+      : draftQueryState.state === 'error'
+        ? 'error'
+        : 'ready';
 
   const { form } = personalInfo;
   const track = form.track;
@@ -400,8 +421,19 @@ const ApplyPage = () => {
           <AgreementStep
             term={status?.term}
             brochureUrl={recruitment?.brochure_url}
+            draftStatus={draftStatus}
+            onRetry={() => {
+              if (isDeadlineFailed) {
+                void refetchDeadline();
+              } else if (draftQueryState.state === 'error') {
+                draftQueryState.refetch();
+              }
+            }}
             onNext={() => {
-              handleNext();
+              // 조회가 끝나기 전에 넘어가면 불러온 답변이 화면에 반영되지 않고 이후 저장이 덮어씀
+              if (draftStatus === 'ready') {
+                handleNext();
+              }
             }}
           />
         )}
