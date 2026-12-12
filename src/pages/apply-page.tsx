@@ -25,6 +25,7 @@ import ApplyTitleSection from '@/widgets/apply/ui/apply-title-section';
 import PersonalInfoSection from '@/widgets/apply/ui/personal-info-section';
 import QuestionSection from '@/widgets/apply/ui/question-section/question-section';
 import { RECRUITMENT_QUERY_OPTIONS } from '@/widgets/recruiting/model/recruitment.query-options';
+import { AccountChangedError } from '@/shared/api/client';
 import type { AnswerRequest, ApplicationRequest, DraftRequest, Track } from '@/shared/api/types';
 import { tokenStorage } from '@/shared/auth/token-storage';
 import { useRecruitmentDeadline } from '@/shared/queries/use-recruitment-deadline';
@@ -391,7 +392,15 @@ const ApplyPage = () => {
         alert(OWNER_CHANGED_MESSAGE);
         return;
       }
-      submitMutation.mutate(payload, { onError: release });
+      submitMutation.mutate(payload, {
+        onError: (error) => {
+          release();
+          // 입력은 그대로 두고 계정이 바뀌었음을 알림
+          if (error instanceof AccountChangedError) {
+            alert(OWNER_CHANGED_MESSAGE);
+          }
+        },
+      });
     } catch (error) {
       // 제출 요청을 만들기 전에 예외가 나면 제출 잠금과 자동 저장 정지를 풀어 다시 시도할 수 있게 함
       release();
