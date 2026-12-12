@@ -157,10 +157,9 @@ const Select = <T extends SelectValue>({
       {isOpen && (
         <div
           className={styles.backdrop}
-          onPointerDown={(event) => {
-            event.preventDefault();
-            close(true);
-          }}
+          // 터치에서는 pointerdown에서 닫으면 이어지는 click이 아래 요소로 간다. 닫기는 click에서 한다.
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => close(true)}
         />
       )}
       <div
