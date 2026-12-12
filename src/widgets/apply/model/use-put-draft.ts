@@ -10,6 +10,7 @@ import { tokenStorage } from '@/shared/auth/token-storage';
 const SYNC_INTERVAL_MS = 15000; // 15초마다 동기화
 const DRAFT_WAIT_LIMIT_MS = 10000; // 제출 전 임시저장 대기 상한
 const KEEPALIVE_BODY_LIMIT = 60000; // keepalive 요청 본문 한도(64KiB)보다 조금 낮게 둠
+const KEEPALIVE_TRACK_LIMIT_MS = 30000; // 응답 없는 이탈 저장을 추적 목록에서 빼는 시간
 
 // 이탈 시 keepalive 요청과 자동 저장 요청을 함께 추적해 제출·초안 조회가 모두 기다리게 함
 const pendingDraftSaves = new Set<Promise<unknown>>();
@@ -105,15 +106,18 @@ export const usePutDraft = ({
     const path = END_POINT.RECRUITMENT.PUT_DRAFT.replace('{recruitmentId}', String(recruitmentId));
     try {
       // 전송 성공 여부를 알 수 없어 lastSavedRef는 갱신하지 않음(다음 주기 저장이 다시 보냄)
-      // 응답이 오지 않아도 추적 목록에 남지 않도록 타임아웃을 둠
+      // 요청은 끊지 않고, 응답이 오지 않아도 추적 목록에서는 일정 시간 뒤 빠지게 함
+      // 대기 상한(10초)보다 길게 두어 대기 중에는 끝나지 않은 요청으로 남음
       trackDraftSave(
-        fetch(`${base}/${path}`, {
-          method: 'PUT',
-          keepalive: true,
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body,
-          signal: AbortSignal.timeout(DRAFT_WAIT_LIMIT_MS),
-        }).catch(() => {})
+        Promise.race([
+          fetch(`${base}/${path}`, {
+            method: 'PUT',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body,
+          }).catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, KEEPALIVE_TRACK_LIMIT_MS)),
+        ])
       );
     } catch {
       // 이탈 중 실패는 로컬 초안이 대신함
