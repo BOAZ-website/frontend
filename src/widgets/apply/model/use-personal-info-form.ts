@@ -1,6 +1,13 @@
 import { useState } from 'react';
 
-import { ACADEMIC_GRADES, MONTHS, SEMESTERS } from '@/widgets/apply/apply-dropdown';
+import {
+  ACADEMIC_GRADES,
+  BIRTH_YEARS,
+  DAYS,
+  GRADUATION_YEARS,
+  MONTHS,
+  SEMESTERS,
+} from '@/widgets/apply/apply-dropdown';
 import type { MilitaryStatus, Track } from '@/shared/api/types';
 
 export interface PersonalInfoForm {
@@ -49,6 +56,35 @@ const computeLastSemester = (grade: string, semester: string): number => {
 
 const stripKoreanUnit = (value: string): string => value.replace(/[년월일]/g, '').trim();
 const padTwo = (n: number): string => String(n).padStart(2, '0');
+
+// 2월 30일처럼 드롭다운에는 있지만 달력에 없는 날짜를 거르기 위해 Date로 되돌려 비교함
+// 기기 시간대에 따라 로컬 날짜가 밀리는 경우가 있어 UTC로 만들고 UTC로 읽음
+const isRealDate = (year: number, month: number, day: number): boolean => {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+};
+
+// 복원한 초안 값이 드롭다운 목록에 없으면 빈 값으로 돌려, 필수 오류가 해당 드롭다운을 가리키게 함
+export const keepIfOption = (options: string[], value: string): string =>
+  options.includes(value) ? value : '';
+
+export const hasValidBirthDate = (f: PersonalInfoForm): boolean =>
+  BIRTH_YEARS.includes(f.birthYear) &&
+  MONTHS.includes(f.birthMonth) &&
+  DAYS.includes(f.birthDay) &&
+  isRealDate(
+    parseInt(stripKoreanUnit(f.birthYear), 10),
+    MONTHS.indexOf(f.birthMonth) + 1,
+    parseInt(stripKoreanUnit(f.birthDay), 10)
+  );
+
+export const hasValidGraduationDate = (f: PersonalInfoForm): boolean =>
+  GRADUATION_YEARS.includes(f.graduationYear) && MONTHS.includes(f.graduationMonth);
+
+export const hasValidDates = (f: PersonalInfoForm): boolean =>
+  hasValidBirthDate(f) && hasValidGraduationDate(f);
 
 export const usePersonalInfoForm = (initialForm?: PersonalInfoForm) => {
   const [form, setForm] = useState<PersonalInfoForm>(initialForm ?? INITIAL_FORM);
