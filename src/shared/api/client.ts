@@ -76,6 +76,10 @@ const flushQueue = (token: string | null, error: unknown = null) => {
 instance.interceptors.response.use(
   (response) => response,
   async (error) => {
+    // 요청 인터셉터가 막은 오류(계정 변경)는 config가 없어 아래 재시도 처리를 거치지 않고 그대로 넘김
+    if (error instanceof AccountChangedError || !error?.config) {
+      return Promise.reject(error);
+    }
     const originalRequest = error.config;
 
     const isAuthEndpoint =
