@@ -19,22 +19,29 @@ if (isMergeCommit) {
   process.exit(0);
 }
 
+// git이 만드는 메시지: git revert 기본 메시지, rebase --autosquash용 fixup!·squash!·amend!
+const gitGeneratedPatterns = [/^Revert "/, /^(fixup|squash|amend)! /];
+if (gitGeneratedPatterns.some((pattern) => pattern.test(commitMessage))) {
+  console.log('커밋 성공!');
+  process.exit(0);
+}
+
+// 결정 0022(engineering-playbook): type 11종, 소문자만 허용
 const allowedTypes = [
   'feat',
   'fix',
-  'refactor',
   'docs',
-  'init',
   'style',
-  'chore',
+  'refactor',
   'test',
-  'deploy',
-  'add',
-  'del',
-  'types',
+  'chore',
+  'ci',
+  'build',
+  'perf',
+  'revert',
 ];
 
-const firstLine = commitMessage.split('\n')[0] ?? '';
+const firstLine = commitMessage.split(/\r?\n/)[0] ?? '';
 const commitRegex = /^(\w+):\s{1,}(.+)$/;
 const match = firstLine.match(commitRegex);
 
@@ -48,11 +55,25 @@ if (!match) {
 
 const type = match[1] ?? '';
 
-if (!allowedTypes.includes(type.toLowerCase())) {
+if (!allowedTypes.includes(type)) {
   console.error(`
 ❌ 커밋 실패!
 ❗ "${type}"는 허용되지 않은 커밋 타입입니다.
-허용된 타입: ${allowedTypes.join(', ')}
+허용된 타입: ${allowedTypes.join(', ')}${
+    allowedTypes.includes(type.toLowerCase()) ? '\n❗ type은 소문자로 써야 합니다.' : ''
+  }
+`);
+  process.exit(1);
+}
+
+// 2026-12-13부터 이슈 번호 필수(결정 0022). 이전 커밋은 다시 검사하지 않음
+const message = match[2] ?? '';
+const issueRegex = /\(#\d+\)\s*$/;
+if (!issueRegex.test(message) || !message.replace(issueRegex, '').trim()) {
+  console.error(`
+❌ 커밋 실패!
+❗ 형식은 "type: 설명 (#이슈번호)"입니다. 끝에 이슈 번호와 그 앞에 설명이 필요합니다.
+예) feat: 지원서 임시 저장 추가 (#12)
 `);
   process.exit(1);
 }
