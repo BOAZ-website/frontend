@@ -52,7 +52,9 @@ if (!allowedTypes.includes(type)) {
   console.error(`
 ❌ 커밋 실패!
 ❗ "${type}"는 허용되지 않은 커밋 타입입니다.
-허용된 타입: ${allowedTypes.join(', ')}
+허용된 타입: ${allowedTypes.join(', ')}${
+    allowedTypes.includes(type.toLowerCase()) ? '\n❗ type은 소문자로 써야 합니다.' : ''
+  }
 `);
   process.exit(1);
 }
