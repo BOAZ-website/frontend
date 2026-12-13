@@ -19,6 +19,13 @@ if (isMergeCommit) {
   process.exit(0);
 }
 
+// git이 만드는 메시지: git revert 기본 메시지, rebase --autosquash용 fixup!·squash!·amend!
+const gitGeneratedPatterns = [/^Revert "/, /^(fixup|squash|amend)! /];
+if (gitGeneratedPatterns.some((pattern) => pattern.test(commitMessage))) {
+  console.log('커밋 성공!');
+  process.exit(0);
+}
+
 // 결정 0022(engineering-playbook): type 11종, 소문자만 허용
 const allowedTypes = [
   'feat',
