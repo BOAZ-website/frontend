@@ -19,19 +19,19 @@ if (isMergeCommit) {
   process.exit(0);
 }
 
+// 결정 0022(engineering-playbook): type 11종, 소문자만 허용
 const allowedTypes = [
   'feat',
   'fix',
-  'refactor',
   'docs',
-  'init',
   'style',
-  'chore',
+  'refactor',
   'test',
-  'deploy',
-  'add',
-  'del',
-  'types',
+  'chore',
+  'ci',
+  'build',
+  'perf',
+  'revert',
 ];
 
 const firstLine = commitMessage.split('\n')[0] ?? '';
@@ -48,7 +48,7 @@ if (!match) {
 
 const type = match[1] ?? '';
 
-if (!allowedTypes.includes(type.toLowerCase())) {
+if (!allowedTypes.includes(type)) {
   console.error(`
 ❌ 커밋 실패!
 ❗ "${type}"는 허용되지 않은 커밋 타입입니다.
