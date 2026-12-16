@@ -20,7 +20,7 @@
 - **State Management**: TanStack Query
 - **HTTP Client**: Axios
 - **Linting**: ESLint, Prettier, Stylelint
-- **Git Hooks**: Lefthook + Commitlint
+- **Git Hooks**: Lefthook(커밋 메시지는 `commitlint.config.ts` 자체 스크립트로 검사)
 
 ## Getting Started 🔥
 

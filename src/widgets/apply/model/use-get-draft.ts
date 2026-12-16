@@ -8,8 +8,9 @@ import { isAxiosError } from '@/shared/utils/is-axios-error';
 import { waitForPendingDraftSaves } from './use-put-draft';
 
 export const DRAFT_QUERY_KEY = {
-  MY_APPLICATION: (recruitmentId: number) =>
-    ['recruitment', 'my-application', recruitmentId] as const,
+  // 계정마다 캐시를 나눠 다른 계정의 초안이 섞이지 않게 함
+  MY_APPLICATION: (recruitmentId: number, ownerId: string | null) =>
+    ['recruitment', 'my-application', recruitmentId, ownerId] as const,
 };
 
 export type DraftQueryState =
@@ -19,14 +20,14 @@ export type DraftQueryState =
   | { state: 'draft'; data: MyApplicationResponse } // draft 복원
   | { state: 'error'; refetch: () => void }; // 조회 실패: 빈 화면으로 시작하면 저장된 답변을 덮어쓸 수 있어 재시도하게 함
 
-export const useGetDraft = (recruitmentId: number): DraftQueryState => {
+export const useGetDraft = (recruitmentId: number, ownerId: string | null): DraftQueryState => {
   const { data, isPending, error, refetch } = useQuery<MyApplicationResponse>({
-    queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId),
+    queryKey: DRAFT_QUERY_KEY.MY_APPLICATION(recruitmentId, ownerId),
     queryFn: async () => {
       if (!(await waitForPendingDraftSaves())) {
         throw new Error('임시저장 응답 대기 시간 초과');
       }
-      return getMyApplication(recruitmentId);
+      return getMyApplication(recruitmentId, ownerId);
     },
     enabled: recruitmentId > 0,
     refetchOnWindowFocus: false,

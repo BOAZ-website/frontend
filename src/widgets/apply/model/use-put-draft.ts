@@ -58,6 +58,8 @@ interface UsePutDraftParams {
   recruitmentId: number;
   draft: DraftRequest;
   enabled: boolean;
+  /** 이 화면을 연 사용자. 다른 탭에서 계정이 바뀌면 이전 사용자의 초안을 새 계정으로 보내지 않는다. */
+  ownerId: string | null;
   onSuccess?: () => void;
   onError?: () => void;
 }
@@ -66,6 +68,7 @@ export const usePutDraft = ({
   recruitmentId,
   draft,
   enabled,
+  ownerId,
   onSuccess,
   onError,
 }: UsePutDraftParams) => {
@@ -91,8 +94,16 @@ export const usePutDraft = ({
   // 페이지를 떠나는 중에도 요청이 끝까지 나가도록 keepalive fetch로 보냄
   // sendBeacon은 POST만 보내고 Authorization 헤더를 못 실어 PUT API에 쓸 수 없음
   const flushDraft = useCallback(() => {
+    // 보내는 토큰과 같은 문자열에서 계정을 읽음
     const token = tokenStorage.get();
-    if (!enabledRef.current || recruitmentId === 0 || pausedRef.current || IS_MOCK_API || !token) {
+    if (
+      !enabledRef.current ||
+      recruitmentId === 0 ||
+      pausedRef.current ||
+      IS_MOCK_API ||
+      !token ||
+      tokenStorage.getUserIdOf(token) !== ownerId
+    ) {
       return;
     }
     const body = JSON.stringify(draftRef.current);
@@ -124,7 +135,7 @@ export const usePutDraft = ({
     } catch {
       // 이탈 중 실패는 로컬 초안이 대신함
     }
-  }, [recruitmentId]);
+  }, [recruitmentId, ownerId]);
 
   // 같은 앱 안의 화면 이동은 pagehide가 없어 언마운트 때 보냄
   useEffect(() => flushDraft, [flushDraft]);
@@ -139,7 +150,7 @@ export const usePutDraft = ({
 
   const { mutateAsync: putDraft, isPending: isPutDraftPending } = useMutation({
     mutationFn: ({ data }: { data: DraftRequest; flushGen: number }) =>
-      saveDraftApi(recruitmentId, data),
+      saveDraftApi(recruitmentId, data, ownerId),
     onSuccess: (_, { data, flushGen }) => {
       // 이 저장을 보낸 뒤 이탈 전송이 나갔다면 서버에는 이탈 전송 내용이 남아 있을 수 있어 기록하지 않음
       if (flushGen === flushGenRef.current) {
@@ -165,6 +176,7 @@ export const usePutDraft = ({
       if (
         pausedRef.current ||
         inflightRef.current ||
+        tokenStorage.getUserId() !== ownerId ||
         lastSavedRef.current === JSON.stringify(data)
       ) {
         return;
@@ -180,7 +192,7 @@ export const usePutDraft = ({
       );
       inflightRef.current = request;
     },
-    [putDraft]
+    [putDraft, ownerId]
   );
 
   // 주기적 서버 동기화

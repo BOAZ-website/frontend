@@ -1,8 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-
-import ChevronDownIcon from '@/shared/assets/icons/ic_chevron_down.svg?react';
-
-import * as styles from './version-select.css';
+import Select from '@/shared/components/select/select';
 
 interface VersionSelectProps {
   options: { value: string; label: string }[];
@@ -10,58 +6,8 @@ interface VersionSelectProps {
   onChange: (value: string) => void;
 }
 
-/** 처리방침 시행일 선택. 아카이브 '기수' 필터와 같은 모양이다. */
-const VersionSelect = ({ options, value, onChange }: VersionSelectProps) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const selectedLabel = options.find((option) => option.value === value)?.label ?? value;
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  return (
-    <>
-      {isOpen && <div className={styles.backdrop} onClick={() => setIsOpen(false)} />}
-      <div className={styles.container} ref={ref}>
-        <button
-          type="button"
-          className={styles.trigger}
-          aria-expanded={isOpen}
-          aria-label={`시행일 ${selectedLabel}`}
-          onClick={() => setIsOpen(!isOpen)}
-        >
-          <span>{selectedLabel}</span>
-          <ChevronDownIcon className={styles.chevronIcon} />
-        </button>
-
-        {isOpen && (
-          <div className={styles.overlay}>
-            {options.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-current={option.value === value ? 'true' : undefined}
-                className={styles.option[option.value === value ? 'selected' : 'default']}
-                onClick={() => {
-                  onChange(option.value);
-                  setIsOpen(false);
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </>
-  );
-};
+const VersionSelect = ({ options, value, onChange }: VersionSelectProps) => (
+  <Select label="시행일" options={options} value={value} onChange={onChange} placement="below" />
+);
 
 export default VersionSelect;
