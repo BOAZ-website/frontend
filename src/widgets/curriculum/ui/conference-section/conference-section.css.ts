@@ -73,6 +73,14 @@ export const dot = style({
   cursor: 'pointer',
   padding: 0,
   transition: 'background-color 0.3s ease',
+  selectors: {
+    // 이미지 위에서도 보이도록 흰 링 + 어두운 후광. 링은 이미지 영역 안쪽에 그려짐
+    '&:focus-visible': {
+      outline: `2px solid ${themeVars.color.grayscale.white}`,
+      outlineOffset: '2px',
+      boxShadow: '0 0 0 5px rgba(0, 0, 0, 0.6)',
+    },
+  },
 });
 
 export const dotActive = style({
