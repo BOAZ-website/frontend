@@ -6,6 +6,7 @@ import banner2 from '@/shared/assets/banner-img/2.webp';
 import banner3 from '@/shared/assets/banner-img/3.webp';
 import banner4 from '@/shared/assets/banner-img/4.webp';
 import banner5 from '@/shared/assets/banner-img/5.webp';
+import usePrefersReducedMotion from '@/shared/hooks/use-prefers-reduced-motion';
 
 import * as styles from './banner-slider.css';
 
@@ -17,22 +18,35 @@ const INTERVAL_MS = 3000;
 const BannerSlider = () => {
   const [current, setCurrent] = useState(0);
   const [animated, setAnimated] = useState(true);
+  const reducedMotion = usePrefersReducedMotion();
+  // startTimer가 렌더 값에 묶이지 않도록 ref로 읽음(설정 변경은 아래 effect가 타이머를 다시 시작해 반영함)
+  const reducedMotionRef = useRef(reducedMotion);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const startTimer = () => {
+    // 이미 돌고 있는 타이머를 먼저 멈춤. 복귀 대기 중 설정이 바뀌면 두 번 불려 타이머가 겹칠 수 있음
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    // 움직임 줄이기 설정이면 자동 넘김을 하지 않음
+    if (reducedMotionRef.current) {
+      return;
+    }
     timerRef.current = setInterval(() => {
       setCurrent((prev) => prev + 1);
     }, INTERVAL_MS);
   };
 
   useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
     startTimer();
     return () => {
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }
     };
-  }, []);
+  }, [reducedMotion]);
 
   // 복제본(index 5)에 도달하면 transition 없이 index 0으로 순간이동
   useEffect(() => {

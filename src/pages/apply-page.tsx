@@ -17,8 +17,8 @@ import { APPLY_QUERY_OPTIONS } from '@/widgets/apply/model/query-options';
 import { useGetDraft } from '@/widgets/apply/model/use-get-draft';
 import type { PersonalInfoForm } from '@/widgets/apply/model/use-personal-info-form';
 import {
+  getInvalidApplyFields,
   hasValidBirthDate,
-  hasValidDates,
   hasValidGraduationDate,
   keepIfOption,
   usePersonalInfoForm,
@@ -71,6 +71,20 @@ const ApplyPage = () => {
   useEffect(() => {
     clearLegacyLocalDrafts();
   }, []);
+
+  // 제출 직전 검사에 걸려 1단계로 돌아온 뒤 첫 번째 잘못된 항목으로 이동할 대상
+  const pendingFocusRef = useRef<string | null>(null);
+
+  // 위의 맨 위로 스크롤 effect보다 뒤에 선언해야 그 스크롤에 덮이지 않음
+  useEffect(() => {
+    if (currentStep !== 1 || !pendingFocusRef.current) {
+      return;
+    }
+    const target = document.getElementById(`apply-field-${pendingFocusRef.current}`);
+    pendingFocusRef.current = null;
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, [currentStep]);
 
   const draftQueryState = useGetDraft(recruitmentId, ownerId);
   const draftRestoredRef = useRef(false);
@@ -318,8 +332,18 @@ const ApplyPage = () => {
   );
   const trackQuestions = allQuestions.filter((q) => q.category !== 'COMMON');
 
+  // 연타 방지용 동기 가드는 ref, 화면 표시는 state로 나눔(ref는 다시 그리지 않음)
+  const isSubmittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleNext = () => setCurrentStep((prev) => Math.min(prev + 1, LAST_STEP));
-  const handlePrev = () => setCurrentStep((prev) => Math.max(prev - 1, 0));
+  const handlePrev = () => {
+    // 제출 중 이전 단계로 가면 제출한 답변과 화면이 어긋남
+    if (isSubmittingRef.current) {
+      return;
+    }
+    setCurrentStep((prev) => Math.max(prev - 1, 0));
+  };
 
   const setAnswer = (questionId: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [questionId]: value }));
@@ -333,8 +357,6 @@ const ApplyPage = () => {
     personalInfo.setField('track', selectedTrack);
     handleNext();
   };
-
-  const isSubmittingRef = useRef(false);
 
   // 다른 탭에서 계정이 바뀌었다면 이 화면의 답변이 다른 사람 계정으로 제출될 수 있어 막음
   const OWNER_CHANGED_MESSAGE =
@@ -350,9 +372,12 @@ const ApplyPage = () => {
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
     // (학년·학기가 비면 last_semester가 음수로 계산됨)
-    const hasInvalidField = !hasValidDates(form) || !form.academicGrade || !form.semester;
-    if (hasInvalidField) {
-      alert('입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.');
+    const invalidFields = getInvalidApplyFields(form);
+    if (invalidFields.length > 0) {
+      alert(
+        `입력하지 않은 항목이 있거나 형식이 올바르지 않습니다.\n항목을 다시 확인해 주세요.\n확인할 항목: ${invalidFields.map((f) => f.label).join('·')}`
+      );
+      pendingFocusRef.current = invalidFields[0]?.id ?? null;
       setShowPersonalInfoErrors(true);
       setCurrentStep(1);
       return;
@@ -362,9 +387,11 @@ const ApplyPage = () => {
       return;
     }
     isSubmittingRef.current = true;
+    setIsSubmitting(true);
     // 자동 임시저장과 제출이 겹치면 늦게 끝난 임시저장이 제출한 답변을 덮어쓸 수 있어, 저장을 멈추고 끝나기를 기다린 뒤 제출함
     const release = () => {
       isSubmittingRef.current = false;
+      setIsSubmitting(false);
       resumeDraft();
     };
     try {
@@ -436,6 +463,7 @@ const ApplyPage = () => {
         onSaveDraft={handleClickSaveDraft}
         isSavePending={isPutDraftPending}
         isSaveSuccess={isSaveSuccess}
+        disabled={isSubmitting}
       />
 
       <section className={styles.content}>
@@ -493,6 +521,7 @@ const ApplyPage = () => {
             onPrev={handlePrev}
             onNext={() => void handleSubmit()}
             nextLabel="제출하기"
+            isSubmitting={isSubmitting}
             track={track ?? undefined}
             term={status?.term}
           />
