@@ -2,6 +2,28 @@ import axios from 'axios';
 
 import { tokenStorage } from '@/shared/auth/token-storage';
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    // 호출자가 명시하는 요청 주인. 지원서 데이터 요청은 화면이 고정한 계정을 직접 넘김
+    _ownerId?: string | null;
+    // true이면 주인을 알 수 없을 때(null) 보내지 않음. 지원서 데이터가 계정 식별 없이 나가지 않게 함
+    _ownerRequired?: boolean;
+  }
+  interface InternalAxiosRequestConfig {
+    // 요청을 만든 시점의 로그인 계정. 키가 없으면 아직 고정 전, null이면 비로그인으로 고정
+    _ownerId?: string | null;
+    _ownerRequired?: boolean;
+  }
+}
+
+// 요청을 만든 뒤 다른 계정으로 바뀌어 보내지 않았음을 알림. 로그아웃·세션 만료와 구분하려고 별도 클래스로 둠
+export class AccountChangedError extends Error {
+  constructor() {
+    super('요청을 만든 계정과 현재 로그인 계정이 달라 요청을 보내지 않았습니다.');
+    this.name = 'AccountChangedError';
+  }
+}
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 export const instance = axios.create({
@@ -26,8 +48,20 @@ if (IS_MOCK_API) {
 }
 
 instance.interceptors.request.use((config) => {
-  const isRefreshEndpoint = config.url?.includes('/auth/user/refresh');
+  // 토큰을 한 번만 읽어 계정 비교와 헤더에 같은 값을 씀
   const token = tokenStorage.get();
+  const tokenOwner = tokenStorage.getUserIdOf(token);
+  // 처음 만들 때 계정을 고정하고, 재시도를 포함해 매번 보내기 직전에 현재 계정과 비교함
+  if (!('_ownerId' in config)) {
+    config._ownerId = tokenOwner;
+  }
+  if (config._ownerRequired && config._ownerId == null) {
+    return Promise.reject(new AccountChangedError());
+  }
+  if (config._ownerId != null && tokenOwner !== config._ownerId) {
+    return Promise.reject(new AccountChangedError());
+  }
+  const isRefreshEndpoint = config.url?.includes('/auth/user/refresh');
   if (token && !isRefreshEndpoint) {
     config.headers['Authorization'] = `Bearer ${token}`;
   }
@@ -54,6 +88,10 @@ const flushQueue = (token: string | null, error: unknown = null) => {
 instance.interceptors.response.use(
   (response) => response,
   async (error) => {
+    // 요청 인터셉터가 막은 오류(계정 변경)는 config가 없어 아래 재시도 처리를 거치지 않고 그대로 넘김
+    if (error instanceof AccountChangedError || !error?.config) {
+      return Promise.reject(error);
+    }
     const originalRequest = error.config;
 
     const isAuthEndpoint =
@@ -63,38 +101,69 @@ instance.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
 
+      // 소유자가 있는 요청만 비교함. 이 검사는 토큰을 지우고 이동하는 refresh 실패 처리 밖에 둠
+      const ownerId: string | null = originalRequest._ownerId ?? null;
+      const isOwnerChanged = () => ownerId !== null && tokenStorage.getUserId() !== ownerId;
+
+      // 다른 계정이 된 뒤에는 새 토큰을 받아도 원래 요청을 보낼 수 없으므로 갱신하지 않음
+      if (isOwnerChanged()) {
+        return Promise.reject(new AccountChangedError());
+      }
+
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           pendingQueue.push({ resolve, reject });
         }).then((token) => {
+          if (isOwnerChanged()) {
+            throw new AccountChangedError();
+          }
           originalRequest.headers['Authorization'] = `Bearer ${token}`;
           return instance(originalRequest);
         });
       }
 
       isRefreshing = true;
+      // 갱신을 시작한 세션. 갱신 중 다른 탭에서 세션이 바뀌면 결과를 이 세션에 반영하지 않음
+      const startToken = tokenStorage.get();
 
       try {
         const response = await instance.post<{ data: { access_token: string } }>(
           '/api/v1/auth/user/refresh'
         );
         const newToken = response.data.data.access_token;
+        const startUser = tokenStorage.getUserIdOf(startToken);
+        if (
+          tokenStorage.get() !== startToken ||
+          (startUser !== null && tokenStorage.getUserIdOf(newToken) !== startUser)
+        ) {
+          const changed = new AccountChangedError();
+          flushQueue(null, changed);
+          return Promise.reject(changed);
+        }
         tokenStorage.set(newToken);
         flushQueue(newToken);
-        originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
-        return instance(originalRequest);
       } catch (refreshError) {
         flushQueue(null, refreshError);
-        tokenStorage.remove();
+        // 다른 세션으로 바뀐 뒤의 실패라면 그 세션의 토큰을 지우거나 이동시키지 않음
+        if (tokenStorage.get() === startToken) {
+          tokenStorage.remove();
 
-        if (!import.meta.env.DEV) {
-          window.location.href = '/';
+          if (!import.meta.env.DEV) {
+            window.location.href = '/';
+          }
         }
 
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
       }
+
+      // 갱신된 토큰의 계정이 원래 요청의 계정과 다르면 보내지 않음
+      if (isOwnerChanged()) {
+        return Promise.reject(new AccountChangedError());
+      }
+      originalRequest.headers['Authorization'] = `Bearer ${tokenStorage.get()}`;
+      return instance(originalRequest);
     }
 
     return Promise.reject(error);
