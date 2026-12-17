@@ -9,11 +9,13 @@ set -euo pipefail
 # 재실행(Re-run)은 run id가 같으므로 시도 번호까지 붙여 실행 시도마다 다른 본문(=다른 ETag)을 쓴다
 LOCK_TOKEN="$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}"
 KEY="_deploys/lock"
-TRIES="${LOCK_TRIES:-156}"       # 156회 x 10초 = 26분 대기
+# 대기는 횟수가 아니라 경과 시간으로 센다(AWS 호출 시간까지 포함). 25분이 지나면 새로 시도하지 않고 멈춘다.
+# 워크플로의 잠금 step 제한(26분)이 AWS 호출이 늘어지는 경우까지 막는 최종 상한이다
+WAIT_SECONDS="${LOCK_WAIT_SECONDS:-1500}"
 WAIT="${LOCK_WAIT:-10}"
-# 45분. 잠금을 쥔 실행은 잡 제한 시간(배포 42분, 롤백 35분) 안에 반드시 끝나므로, 이보다 오래된 잠금만 죽은 실행으로 보고 넘겨받는다.
-# 실행 중인 잠금을 넘겨받지 않는 것이 우선이라, 대기(26분)보다 길다. 죽은 잠금이 덜 오래됐으면 대기 끝에 멈추고, 재실행하거나 수동으로 지운다
-STALE="${LOCK_STALE_SECONDS:-2700}"
+# 60분. 잠금을 쥔 실행은 잡 제한 시간(배포 58분, 롤백 35분) 안에 반드시 끝나므로, 이보다 오래된 잠금만 죽은 실행으로 보고 넘겨받는다.
+# 실행 중인 잠금을 넘겨받지 않는 것이 우선이라, 대기(최대 26분)보다 길다. 죽은 잠금이 덜 오래됐으면 대기 끝에 멈추고, 재실행하거나 수동으로 지운다
+STALE="${LOCK_STALE_SECONDS:-3600}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -22,6 +24,10 @@ is_precondition() { grep -Eq 'PreconditionFailed|ConditionalRequestConflict|\(41
 # put-object 조건부 쓰기. 성공 0, 조건 실패 10, 그 밖의 오류는 메시지를 찍고 1
 put_lock() {
   local out
+  # 마감이 있으면 쓰기 직전에 다시 본다. 대기 중 AWS 호출이 늦어져 마감을 넘겼으면 잠금을 쓰지 않는다
+  if [ -n "${LOCK_DEADLINE:-}" ] && [ "$(date +%s)" -ge "$LOCK_DEADLINE" ]; then
+    echo "::error::업로드 시작 마감이 지나 잠금을 잡지 않고 멈춥니다. 다시 실행하세요"; return 1
+  fi
   printf '%s' "$LOCK_TOKEN" > "$TMP/body"
   if out="$(aws s3api put-object --bucket "$BUCKET" --key "$KEY" --body "$TMP/body" "$@" 2>&1)"; then
     return 0
@@ -36,8 +42,15 @@ put_lock() {
 
 acquire() {
   aws --version
-  local i rc out etag lm age holder
-  for i in $(seq 1 "$TRIES"); do
+  # LOCK_DEADLINE(epoch 초)이 있으면 그 시각까지만 기다린다. 이미 지났으면 잠금을 잡지 않고 멈춘다 (배포의 업로드 시작 마감)
+  if [ -n "${LOCK_DEADLINE:-}" ]; then
+    local rem=$((LOCK_DEADLINE - $(date +%s)))
+    if [ "$rem" -le 0 ]; then echo "::error::업로드 시작 마감이 지나 잠금을 잡지 않고 멈춥니다. 다시 실행하세요"; exit 1; fi
+    [ "$rem" -ge "$WAIT_SECONDS" ] || WAIT_SECONDS=$rem
+  fi
+  local i=0 rc out etag lm age holder deadline=$((SECONDS + WAIT_SECONDS))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    i=$((i + 1))
     rc=0; put_lock --if-none-match '*' || rc=$?
     [ "$rc" -eq 0 ] && { echo "잠금 획득 ($LOCK_TOKEN)"; return 0; }
     [ "$rc" -eq 10 ] || exit 1
@@ -67,7 +80,8 @@ acquire() {
     else
       continue   # 그 사이에 풀렸다. 바로 다시 시도
     fi
-    echo "다른 실행이 잠금 보유 중 ($i/$TRIES), ${WAIT}초 뒤 다시 시도"; sleep "$WAIT"
+    echo "다른 실행이 잠금 보유 중 (${i}번째 확인, ${SECONDS}/${WAIT_SECONDS}초), ${WAIT}초 뒤 다시 시도"
+    [ $((SECONDS + WAIT)) -lt "$deadline" ] || break; sleep "$WAIT"
   done
   echo "::error::잠금을 얻지 못해 멈춥니다. 보유 중인 실행이 끝난 뒤 재실행하세요. 보유 실행이 이미 끝났는데 잠금이 남았다면 _deploys/lock을 확인하고 지운 뒤 재실행하세요"; exit 1
 }
