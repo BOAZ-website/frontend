@@ -2,7 +2,8 @@
 # www 배포 뒤 실제 사이트 응답 점검 (deploy-www.yml에서 실행, 로컬에서도 실행 가능)
 #   DEPLOY_ID가 있으면 사이트 index.html의 boaz-deploy 값이 그 배포로 바뀔 때까지 최대 5분 기다린다
 #   (CloudFront 무효화 완료를 기다리는 권한 없이 확인하기 위함)
-# 점검: index.html no-cache, index.html이 참조하는 /assets/ 파일의 200과 MIME, 없는 /assets/ 파일 응답
+# 점검: index.html no-cache, index.html이 참조하는 /assets/ 파일의 200과 MIME, 없는 /assets/ 파일 응답,
+#   SPA 딥링크(/가 아닌 라우트)가 / 와 같은 index.html로 응답하는지
 #   DEPLOY_ID가 있으면(워크플로에서 방금 올린 dist가 있으면) dist/assets의 지연 로딩 chunk까지 본다
 # 하나라도 틀리면 실패로 끝난다. 배포는 이미 끝난 상태이므로 되돌릴지는 사람이 판단한다(Rollback WWW)
 set -uo pipefail
@@ -76,6 +77,25 @@ if [[ "$code" == 4?? ]] && ! grep -qi 'text/html' <<< "$type"; then
 else
   bad "없는 /assets/ 파일 응답 $code $type (기대: 4xx, HTML 아님. 200 HTML이면 옛 chunk를 요청한 브라우저가 HTML을 받음)$(curl_err)"
 fi
+
+# SPA 딥링크: /가 아닌 라우트로 바로 들어와도 / 와 같은 index.html(200 text/html)을 받아야 한다.
+# 2026-12-07(product-infra#160)부터 CloudFront viewer-request 함수가 마지막 경로 조각에 .이 없는 요청을 /index.html로 바꾼다.
+# 함수나 배포 설정이 잘못되면 /는 정상이고 딥링크만 403이 되므로 따로 본다(#271).
+# 같은 배포인지는 본문 전체를 / 응답과 비교해 본다. boaz-deploy 값이 없는 이전 배포본에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
+# 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다.
+#   /apply: 지원서 화면(모집 기간 주요 진입 경로)  /auth/callback: 소셜 로그인 복귀(두 단계 경로)  /recruiting/: 끝에 /가 붙은 주소
+for path in /apply /auth/callback /recruiting/; do
+  : > "$work/deep.html"
+  out="$(curl -sS --max-time 15 --retry 2 -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
+  read -r code type <<< "$out"
+  if [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type" && cmp -s "$work/deep.html" "$work/index.html"; then
+    echo "정상: 딥링크 $path $code $type (/ 와 같은 index.html)"
+  elif [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type"; then
+    bad "딥링크 $path 응답 $code $type 이지만 본문이 / 의 index.html과 다름 (다른 배포본이나 오류 페이지일 수 있음)"
+  else
+    bad "딥링크 $path 응답 $code $type (기대: 200 text/html, / 와 같은 index.html)$(curl_err)"
+  fi
+done
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
 exit "$fail"
