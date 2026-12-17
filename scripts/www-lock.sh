@@ -9,10 +9,12 @@ set -euo pipefail
 # 재실행(Re-run)은 run id가 같으므로 시도 번호까지 붙여 실행 시도마다 다른 본문(=다른 ETag)을 쓴다
 LOCK_TOKEN="$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-1}"
 KEY="_deploys/lock"
-TRIES="${LOCK_TRIES:-156}"       # 156회 x 10초 = 26분 대기
+# 대기는 횟수가 아니라 경과 시간으로 센다(AWS 호출 시간까지 포함). 25분이 지나면 새로 시도하지 않고 멈춘다.
+# 워크플로의 잠금 step 제한(26분)이 AWS 호출이 늘어지는 경우까지 막는 최종 상한이다
+WAIT_SECONDS="${LOCK_WAIT_SECONDS:-1500}"
 WAIT="${LOCK_WAIT:-10}"
 # 45분. 잠금을 쥔 실행은 잡 제한 시간(배포 43분, 롤백 35분) 안에 반드시 끝나므로, 이보다 오래된 잠금만 죽은 실행으로 보고 넘겨받는다.
-# 실행 중인 잠금을 넘겨받지 않는 것이 우선이라, 대기(26분)보다 길다. 죽은 잠금이 덜 오래됐으면 대기 끝에 멈추고, 재실행하거나 수동으로 지운다
+# 실행 중인 잠금을 넘겨받지 않는 것이 우선이라, 대기(최대 26분)보다 길다. 죽은 잠금이 덜 오래됐으면 대기 끝에 멈추고, 재실행하거나 수동으로 지운다
 STALE="${LOCK_STALE_SECONDS:-2700}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -36,8 +38,9 @@ put_lock() {
 
 acquire() {
   aws --version
-  local i rc out etag lm age holder
-  for i in $(seq 1 "$TRIES"); do
+  local i=0 rc out etag lm age holder deadline=$((SECONDS + WAIT_SECONDS))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    i=$((i + 1))
     rc=0; put_lock --if-none-match '*' || rc=$?
     [ "$rc" -eq 0 ] && { echo "잠금 획득 ($LOCK_TOKEN)"; return 0; }
     [ "$rc" -eq 10 ] || exit 1
@@ -67,7 +70,8 @@ acquire() {
     else
       continue   # 그 사이에 풀렸다. 바로 다시 시도
     fi
-    echo "다른 실행이 잠금 보유 중 ($i/$TRIES), ${WAIT}초 뒤 다시 시도"; sleep "$WAIT"
+    echo "다른 실행이 잠금 보유 중 (${i}번째 확인, ${SECONDS}/${WAIT_SECONDS}초), ${WAIT}초 뒤 다시 시도"
+    [ $((SECONDS + WAIT)) -lt "$deadline" ] || break; sleep "$WAIT"
   done
   echo "::error::잠금을 얻지 못해 멈춥니다. 보유 중인 실행이 끝난 뒤 재실행하세요. 보유 실행이 이미 끝났는데 잠금이 남았다면 _deploys/lock을 확인하고 지운 뒤 재실행하세요"; exit 1
 }
