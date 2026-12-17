@@ -38,6 +38,12 @@ put_lock() {
 
 acquire() {
   aws --version
+  # LOCK_DEADLINE(epoch 초)이 있으면 그 시각까지만 기다린다. 이미 지났으면 잠금을 잡지 않고 멈춘다 (배포의 업로드 시작 마감)
+  if [ -n "${LOCK_DEADLINE:-}" ]; then
+    local rem=$((LOCK_DEADLINE - $(date +%s)))
+    if [ "$rem" -le 0 ]; then echo "::error::업로드 시작 마감이 지나 잠금을 잡지 않고 멈춥니다. 다시 실행하세요"; exit 1; fi
+    [ "$rem" -ge "$WAIT_SECONDS" ] || WAIT_SECONDS=$rem
+  fi
   local i=0 rc out etag lm age holder deadline=$((SECONDS + WAIT_SECONDS))
   while [ "$SECONDS" -lt "$deadline" ]; do
     i=$((i + 1))
