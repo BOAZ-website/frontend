@@ -22,12 +22,19 @@ jobs:
     name: Build & Deploy to S3
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 43   # 잠금 step 최대 26분(step 제한) + 빌드·배포 + 점검 최대 8분. 잠금 만료(STALE 45분)는 이 값보다 길어야 한다 (scripts/www-lock.sh)
+    # 시간 예산: 업로드 시작 마감(job 시작 뒤 38분, 빌드·잠금 대기 포함) + 업로드 8분 + 점검 8분 + 정리 3분 + 잠금 해제 여유 1분 = 58분.
+    # 업로드는 운영 파일을 바꾸기 전에 마감을 확인하므로, 늦어진 실행은 운영을 바꾸지 않고 멈추고 점검 시간은 늘 남는다.
+    # 잠금 만료(STALE 60분)는 이 값보다 길어야 한다 (scripts/www-lock.sh)
+    timeout-minutes: 58
     permissions:
       id-token: write
       contents: read
 
     steps:
+      # 업로드 전 남은 시간 확인(Upload to S3)의 기준 시각
+      - name: Record job start
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -79,6 +86,7 @@ jobs:
       # (새 이름으로 추가하고 참조를 바꿀 것). 이력이 없으면 live 사본에서 만들고, live도 없으면 ALLOW_PUBLIC_OVERWRITE 또는 BOOTSTRAP_PUBLIC_SUMS=true가 있어야 진행한다.
       # 옛 해시 파일은 바로 지우지 않는다. 배포 전에 페이지를 연 사용자가 옛 JS를 계속 받을 수 있게 한다.
       - name: Upload to S3
+        timeout-minutes: 8
         env:
           BUCKET: ${{ secrets.S3_BUCKET_WWW }}
           CF_DIST_ID: ${{ secrets.CF_DIST_ID_WWW }}
@@ -86,6 +94,12 @@ jobs:
           BOOTSTRAP_PUBLIC_SUMS: ${{ vars.BOOTSTRAP_PUBLIC_SUMS }}
         run: |
           set -euo pipefail
+          # 운영 파일을 바꾸기 전에 남은 시간을 본다. job 시작 뒤 38분이 지났으면 업로드·점검을 job 제한(58분) 안에 끝낼 수 없으므로
+          # 아무것도 올리지 않고 멈춘다(잠금은 Release 단계가 푼다). 다시 실행하면 된다
+          elapsed=$(( $(date +%s) - JOB_START ))
+          if [ "$elapsed" -gt $((38 * 60)) ]; then
+            echo "::error::job 시작 뒤 ${elapsed}초가 지나 업로드와 배포 후 점검을 제한 시간 안에 끝낼 수 없어 운영을 바꾸지 않고 멈춥니다. 다시 실행하세요"; exit 1
+          fi
           test -f dist/index.html
           DEPLOY_ID="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::7}"
 
@@ -195,6 +209,7 @@ jobs:
       # shortcut: 해시 없는 파일(public/)은 지우지 않는다. public/에서 파일을 지우면 버킷에서 직접 지운다.
       - name: Remove old hashed files
         continue-on-error: true
+        timeout-minutes: 3
         env:
           BUCKET: ${{ secrets.S3_BUCKET_WWW }}
           KEEP_COUNT: 3

@@ -26,7 +26,7 @@ jobs:
     name: Restore previous deploy
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 35   # 잠금 step 최대 26분(step 제한) + 복원. 잠금 만료(STALE 45분)는 이 값보다 길어야 한다 (scripts/www-lock.sh)
+    timeout-minutes: 35   # 잠금 step 최대 26분(step 제한) + 복원. 잠금 만료(STALE 60분)는 이 값보다 길어야 한다 (scripts/www-lock.sh)
     permissions:
       id-token: write
       contents: read
