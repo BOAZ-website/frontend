@@ -126,13 +126,14 @@ while :; do
   done
   pending="$still"
   [ -n "$pending" ] || break
-  # 10초 대기 뒤 남은 경로마다 온전한 요청 시간(10초)을 줄 수 없으면 여기서 끝낸다(짧은 요청으로 정상 응답을 놓치지 않게)
+  # 남은 경로마다 온전한 요청 시간(10초)을 먼저 확보하고, 남는 시간만큼(최대 10초) 기다린다. 확보할 수 없으면 여기서 끝낸다
   set -- $pending
-  if [ $((SECONDS + 10 + $# * 10)) -gt "$deep_deadline" ]; then
+  wait_s=$((deep_deadline - SECONDS - $# * 10))
+  if [ "$wait_s" -lt 0 ]; then
     while IFS= read -r msg; do [ -z "$msg" ] || bad "$msg (재확인 시간 안에 정상이 되지 않음)"; done <<< "$last"
     break
   fi
-  sleep 10
+  sleep $((wait_s < 10 ? wait_s : 10))
 done
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
