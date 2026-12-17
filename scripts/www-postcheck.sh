@@ -23,9 +23,9 @@ deep_end=450
 # curl이 실패하면(본문 도중 연결 끊김 포함) 이미 받은 헤더 값을 버리고 "000 -"만 출력한다. curl 오류는 $work/err.txt에 남는다
 probe() {
   local out left=$((asset_end - SECONDS))
-  # 마감이 지나면 요청하지 않고 실패로 돌려준다. 남은 시간이 적으면 한 번의 요청 시간과 재시도 기간을 그만큼 줄인다
+  # 마감이 지나면 요청하지 않고 실패로 돌려준다. 남은 시간이 적으면 요청 시간과 재시도 횟수를 줄여(요청당 15초) 마감을 넘기지 않는다
   if [ "$left" -lt 3 ]; then echo "점검 시간(${asset_end}초)을 넘겨 요청하지 않음" > "$work/err.txt"; echo "000 -"; return; fi
-  if out="$(curl -sS --max-time $((left < 15 ? left : 15)) --retry 2 --retry-max-time "$left" -o /dev/null -w '%{http_code} %{content_type}' "$1" 2>"$work/err.txt")"; then echo "$out"; else echo "000 -"; fi
+  if out="$(curl -sS --max-time $((left < 15 ? left : 15)) --retry $(( left >= 45 ? 2 : (left >= 30 ? 1 : 0) )) -o /dev/null -w '%{http_code} %{content_type}' "$1" 2>"$work/err.txt")"; then echo "$out"; else echo "000 -"; fi
 }
 # 마지막 curl 오류(DNS·TLS·시간 초과 등)를 실패 메시지에 붙이기 위해 출력한다
 curl_err() { [ -s "$work/err.txt" ] && echo " ($(tr '\n' ' ' < "$work/err.txt"))"; }
@@ -120,11 +120,12 @@ while :; do
   done
   pending="$still"
   [ -n "$pending" ] || break
-  if [ "$SECONDS" -ge "$deep_deadline" ]; then
+  # 다음 라운드를 10초 대기 뒤 온전한 요청 시간(10초)으로 할 수 없으면 여기서 끝낸다(짧은 요청으로 정상 응답을 놓치지 않게)
+  if [ $((SECONDS + 20)) -gt "$deep_deadline" ]; then
     while IFS= read -r msg; do [ -z "$msg" ] || bad "$msg (재확인 시간 안에 정상이 되지 않음)"; done <<< "$last"
     break
   fi
-  left=$((deep_deadline - SECONDS)); sleep $((left < 10 ? left : 10))
+  sleep 10
 done
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
