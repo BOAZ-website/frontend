@@ -14,11 +14,18 @@ bad() { echo "::error::$*"; fail=1; }
 work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
 
+# 시간 예산: 워크플로 step 제한(8분) 안에서 실패 로그까지 남기고 끝나도록 단계마다 마감 시각(스크립트 시작 뒤 초)을 둔다.
+#   / 대기 최대 5분 → 참조 파일·없는 파일 점검은 420초까지 → 딥링크 재확인은 450초까지
+asset_end=420
+deep_end=450
+
 # 상태 코드와 Content-Type을 "200 text/html" 형태로 출력한다.
 # curl이 실패하면(본문 도중 연결 끊김 포함) 이미 받은 헤더 값을 버리고 "000 -"만 출력한다. curl 오류는 $work/err.txt에 남는다
 probe() {
-  local out
-  if out="$(curl -sS --max-time 15 --retry 2 -o /dev/null -w '%{http_code} %{content_type}' "$1" 2>"$work/err.txt")"; then echo "$out"; else echo "000 -"; fi
+  local out left=$((asset_end - SECONDS))
+  # 마감이 지나면 요청하지 않고 실패로 돌려준다. 남은 시간이 적으면 한 번의 요청 시간과 재시도 기간을 그만큼 줄인다
+  if [ "$left" -lt 3 ]; then echo "점검 시간(${asset_end}초)을 넘겨 요청하지 않음" > "$work/err.txt"; echo "000 -"; return; fi
+  if out="$(curl -sS --max-time $((left < 15 ? left : 15)) --retry 2 --retry-max-time "$left" -o /dev/null -w '%{http_code} %{content_type}' "$1" 2>"$work/err.txt")"; then echo "$out"; else echo "000 -"; fi
 }
 # 마지막 curl 오류(DNS·TLS·시간 초과 등)를 실패 메시지에 붙이기 위해 출력한다
 curl_err() { [ -s "$work/err.txt" ] && echo " ($(tr '\n' ' ' < "$work/err.txt"))"; }
@@ -85,12 +92,12 @@ fi
 #   boaz-deploy 값이 없는 이전 배포본(로컬 실행, 되돌린 뒤 확인)에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
 # 무효화가 엣지마다 늦게 끝나 / 와 딥링크가 잠시 다른 응답을 줄 수 있으므로, 통과하지 못한 경로는 60초 동안 10초 간격으로 다시 본다.
 #   60초가 지나도 틀리면 경로별 마지막 응답을 실패로 남긴다. 워크플로 step 제한(8분)에 끊기기 전에 로그를 남기도록
-#   재확인은 스크립트 시작 뒤 7분(420초)까지만 하고, 시간이 없어도 경로마다 한 번은 짧게(3초) 본다.
+#   재확인은 deep_end(450초)까지만 하고, 시간이 없어도 경로마다 한 번은 짧게(3초) 본다.
 # 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다. 라우트가 바뀌어도 함수 규칙만 보므로 이 점검은 깨지지 않고, 이 근거만 고치면 된다.
 #   /apply: 지원서 화면(모집 기간 주요 진입 경로)  /auth/callback: 소셜 로그인 복귀(두 단계 경로)  /recruiting/: 끝에 /가 붙은 주소
 pending='/apply /auth/callback /recruiting/'
 deep_deadline=$((SECONDS + 60))
-[ "$deep_deadline" -le 420 ] || deep_deadline=420
+[ "$deep_deadline" -le "$deep_end" ] || deep_deadline=$deep_end
 while :; do
   still=''; last=''
   for path in $pending; do
