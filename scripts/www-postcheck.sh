@@ -81,20 +81,40 @@ fi
 # SPA 딥링크: /가 아닌 라우트로 바로 들어와도 / 와 같은 index.html(200 text/html)을 받아야 한다.
 # 2026-12-07(product-infra#160)부터 CloudFront viewer-request 함수가 마지막 경로 조각에 .이 없는 요청을 /index.html로 바꾼다.
 # 함수나 배포 설정이 잘못되면 /는 정상이고 딥링크만 403이 되므로 따로 본다(#271).
-# 같은 배포인지는 본문 전체를 / 응답과 비교해 본다. boaz-deploy 값이 없는 이전 배포본에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
-# 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다.
+# 새 배포인지는 위의 / 대기가 확인하고, 여기서는 본문 전체를 / 응답과 비교해 같은 index.html인지 본다.
+#   boaz-deploy 값이 없는 이전 배포본(로컬 실행, 되돌린 뒤 확인)에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
+# 무효화가 엣지마다 늦게 끝나 / 와 딥링크가 잠시 다른 응답을 줄 수 있으므로, 통과하지 못한 경로는 60초 동안 10초 간격으로 다시 본다.
+#   60초가 지나도 틀리면 경로별 마지막 응답을 실패로 남긴다.
+# 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다. 라우트가 바뀌어도 함수 규칙만 보므로 이 점검은 깨지지 않고, 이 근거만 고치면 된다.
 #   /apply: 지원서 화면(모집 기간 주요 진입 경로)  /auth/callback: 소셜 로그인 복귀(두 단계 경로)  /recruiting/: 끝에 /가 붙은 주소
-for path in /apply /auth/callback /recruiting/; do
-  : > "$work/deep.html"
-  out="$(curl -sS --max-time 15 --retry 2 -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
-  read -r code type <<< "$out"
-  if [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type" && cmp -s "$work/deep.html" "$work/index.html"; then
-    echo "정상: 딥링크 $path $code $type (/ 와 같은 index.html)"
-  elif [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type"; then
-    bad "딥링크 $path 응답 $code $type 이지만 본문이 / 의 index.html과 다름 (다른 배포본이나 오류 페이지일 수 있음)"
-  else
-    bad "딥링크 $path 응답 $code $type (기대: 200 text/html, / 와 같은 index.html)$(curl_err)"
+pending='/apply /auth/callback /recruiting/'
+deep_deadline=$((SECONDS + 60))
+while :; do
+  still=''; last=''
+  for path in $pending; do
+    : > "$work/deep.html"
+    out="$(curl -sS --max-time 10 -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
+    read -r code type <<< "$out"
+    if [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type" && cmp -s "$work/deep.html" "$work/index.html"; then
+      echo "정상: 딥링크 $path $code $type (/ 와 같은 index.html)"
+      continue
+    fi
+    still="$still $path"
+    if [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type"; then
+      last="$last
+딥링크 $path 응답 $code $type 이지만 본문이 / 의 index.html과 다름 (다른 배포본이나 오류 페이지일 수 있음)"
+    else
+      last="$last
+딥링크 $path 응답 $code $type (기대: 200 text/html, / 와 같은 index.html)$(curl_err)"
+    fi
+  done
+  pending="$still"
+  [ -n "$pending" ] || break
+  if [ "$SECONDS" -ge "$deep_deadline" ]; then
+    while IFS= read -r msg; do [ -z "$msg" ] || bad "$msg (60초 동안 다시 봄)"; done <<< "$last"
+    break
   fi
+  sleep 10
 done
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
