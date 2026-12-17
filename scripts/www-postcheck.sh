@@ -84,16 +84,19 @@ fi
 # 새 배포인지는 위의 / 대기가 확인하고, 여기서는 본문 전체를 / 응답과 비교해 같은 index.html인지 본다.
 #   boaz-deploy 값이 없는 이전 배포본(로컬 실행, 되돌린 뒤 확인)에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
 # 무효화가 엣지마다 늦게 끝나 / 와 딥링크가 잠시 다른 응답을 줄 수 있으므로, 통과하지 못한 경로는 60초 동안 10초 간격으로 다시 본다.
-#   60초가 지나도 틀리면 경로별 마지막 응답을 실패로 남긴다.
+#   60초가 지나도 틀리면 경로별 마지막 응답을 실패로 남긴다. 워크플로 step 제한(8분)에 끊기기 전에 로그를 남기도록
+#   재확인은 스크립트 시작 뒤 7분(420초)을 넘기지 않고, 시간이 없어도 한 번은 짧게 본다.
 # 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다. 라우트가 바뀌어도 함수 규칙만 보므로 이 점검은 깨지지 않고, 이 근거만 고치면 된다.
 #   /apply: 지원서 화면(모집 기간 주요 진입 경로)  /auth/callback: 소셜 로그인 복귀(두 단계 경로)  /recruiting/: 끝에 /가 붙은 주소
 pending='/apply /auth/callback /recruiting/'
 deep_deadline=$((SECONDS + 60))
+[ "$deep_deadline" -le 420 ] || deep_deadline=420
 while :; do
   still=''; last=''
+  left=$((deep_deadline - SECONDS)); mt=$((left < 10 ? (left < 3 ? 3 : left) : 10))
   for path in $pending; do
     : > "$work/deep.html"
-    out="$(curl -sS --max-time 10 -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
+    out="$(curl -sS --max-time "$mt" -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
     read -r code type <<< "$out"
     if [ "$code" = 200 ] && grep -qi 'text/html' <<< "$type" && cmp -s "$work/deep.html" "$work/index.html"; then
       echo "정상: 딥링크 $path $code $type (/ 와 같은 index.html)"
@@ -111,10 +114,10 @@ while :; do
   pending="$still"
   [ -n "$pending" ] || break
   if [ "$SECONDS" -ge "$deep_deadline" ]; then
-    while IFS= read -r msg; do [ -z "$msg" ] || bad "$msg (60초 동안 다시 봄)"; done <<< "$last"
+    while IFS= read -r msg; do [ -z "$msg" ] || bad "$msg (재확인 시간 안에 정상이 되지 않음)"; done <<< "$last"
     break
   fi
-  sleep 10
+  left=$((deep_deadline - SECONDS)); sleep $((left < 10 ? left : 10))
 done
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
