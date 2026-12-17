@@ -96,9 +96,10 @@ fi
 # 함수나 배포 설정이 잘못되면 /는 정상이고 딥링크만 403이 되므로 따로 본다(#271).
 # 새 배포인지는 위의 / 대기가 확인하고, 여기서는 본문 전체를 / 응답과 비교해 같은 index.html인지 본다.
 #   boaz-deploy 값이 없는 이전 배포본(로컬 실행, 되돌린 뒤 확인)에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
-# 무효화가 엣지마다 늦게 끝나 / 와 딥링크가 잠시 다른 응답을 줄 수 있으므로, 통과하지 못한 경로는 60초 동안 10초 간격으로 다시 본다.
+# 무효화가 엣지마다 늦게 끝나 / 와 딥링크가 잠시 다른 응답을 줄 수 있으므로, 통과하지 못한 경로는 60초 동안 최대 10초 간격으로 다시 본다.
 #   60초가 지나도 틀리면 경로별 마지막 응답을 실패로 남긴다. 워크플로 step 제한(8분)에 끊기기 전에 로그를 남기도록
-#   재확인은 deep_end(450초)까지만 하고, 시간이 없어도 경로마다 한 번은 짧게(3초) 본다.
+#   재확인은 deep_end(450초)까지만 한다. 남은 시간은 이번 라운드에 남은 경로 수로 나눠 요청마다 3~10초를 주고,
+#   경로마다 3초도 줄 수 없을 때만 끝낸다. 첫 라운드는 시간이 없어도 경로마다 3초는 준다(넘는 시간은 최대 9초).
 # 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다. 라우트가 바뀌어도 함수 규칙만 보므로 이 점검은 깨지지 않고, 이 근거만 고치면 된다.
 #   /apply: 지원서 화면(모집 기간 주요 진입 경로)  /auth/callback: 소셜 로그인 복귀(두 단계 경로)  /recruiting/: 끝에 /가 붙은 주소
 pending='/apply /auth/callback /recruiting/'
@@ -106,8 +107,9 @@ deep_deadline=$((SECONDS + 60))
 [ "$deep_deadline" -le "$deep_end" ] || deep_deadline=$deep_end
 while :; do
   still=''; last=''
+  set -- $pending
   for path in $pending; do
-    left=$((deep_deadline - SECONDS)); mt=$((left < 10 ? (left < 3 ? 3 : left) : 10))   # 요청마다 남은 시간으로 줄인다(최소 3초)
+    mt=$(( (deep_deadline - SECONDS) / $# )); mt=$((mt < 3 ? 3 : (mt > 10 ? 10 : mt))); shift   # 남은 시간을 이번 라운드에 남은 경로 수로 나눈다
     : > "$work/deep.html"
     out="$(curl -sS --max-time "$mt" -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
     read -r code type <<< "$out"
@@ -126,14 +128,14 @@ while :; do
   done
   pending="$still"
   [ -n "$pending" ] || break
-  # 남은 경로마다 온전한 요청 시간(10초)을 먼저 확보하고, 남는 시간만큼(최대 10초) 기다린다. 확보할 수 없으면 여기서 끝낸다
+  # 경로마다 요청 10초를 남기고 남는 시간만큼(1~10초) 기다린다. 1초 기다린 뒤 경로마다 3초도 줄 수 없으면 여기서 끝낸다
   set -- $pending
-  wait_s=$((deep_deadline - SECONDS - $# * 10))
-  if [ "$wait_s" -lt 0 ]; then
+  left=$((deep_deadline - SECONDS))
+  if [ "$left" -lt $(($# * 3 + 1)) ]; then
     while IFS= read -r msg; do [ -z "$msg" ] || bad "$msg (재확인 시간 안에 정상이 되지 않음)"; done <<< "$last"
     break
   fi
-  sleep $((wait_s < 10 ? wait_s : 10))
+  wait_s=$((left - $# * 10)); sleep $((wait_s < 1 ? 1 : (wait_s > 10 ? 10 : wait_s)))
 done
 
 [ "$fail" -eq 0 ] || echo "점검 실패. 사이트를 확인하고 필요하면 Rollback WWW를 실행하세요"
