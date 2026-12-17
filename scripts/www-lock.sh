@@ -24,6 +24,10 @@ is_precondition() { grep -Eq 'PreconditionFailed|ConditionalRequestConflict|\(41
 # put-object 조건부 쓰기. 성공 0, 조건 실패 10, 그 밖의 오류는 메시지를 찍고 1
 put_lock() {
   local out
+  # 마감이 있으면 쓰기 직전에 다시 본다. 대기 중 AWS 호출이 늦어져 마감을 넘겼으면 잠금을 쓰지 않는다
+  if [ -n "${LOCK_DEADLINE:-}" ] && [ "$(date +%s)" -ge "$LOCK_DEADLINE" ]; then
+    echo "::error::업로드 시작 마감이 지나 잠금을 잡지 않고 멈춥니다. 다시 실행하세요"; return 1
+  fi
   printf '%s' "$LOCK_TOKEN" > "$TMP/body"
   if out="$(aws s3api put-object --bucket "$BUCKET" --key "$KEY" --body "$TMP/body" "$@" 2>&1)"; then
     return 0
