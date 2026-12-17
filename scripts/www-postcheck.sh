@@ -85,7 +85,7 @@ fi
 #   boaz-deploy 값이 없는 이전 배포본(로컬 실행, 되돌린 뒤 확인)에도 쓸 수 있고, 같은 값이면 본문도 같아야 한다.
 # 무효화가 엣지마다 늦게 끝나 / 와 딥링크가 잠시 다른 응답을 줄 수 있으므로, 통과하지 못한 경로는 60초 동안 10초 간격으로 다시 본다.
 #   60초가 지나도 틀리면 경로별 마지막 응답을 실패로 남긴다. 워크플로 step 제한(8분)에 끊기기 전에 로그를 남기도록
-#   재확인은 스크립트 시작 뒤 7분(420초)을 넘기지 않고, 시간이 없어도 한 번은 짧게 본다.
+#   재확인은 스크립트 시작 뒤 7분(420초)까지만 하고, 시간이 없어도 경로마다 한 번은 짧게(3초) 본다.
 # 경로는 src/shared/router/paths.ts의 ROUTE_PATH에서 골랐다. 라우트가 바뀌어도 함수 규칙만 보므로 이 점검은 깨지지 않고, 이 근거만 고치면 된다.
 #   /apply: 지원서 화면(모집 기간 주요 진입 경로)  /auth/callback: 소셜 로그인 복귀(두 단계 경로)  /recruiting/: 끝에 /가 붙은 주소
 pending='/apply /auth/callback /recruiting/'
@@ -93,8 +93,8 @@ deep_deadline=$((SECONDS + 60))
 [ "$deep_deadline" -le 420 ] || deep_deadline=420
 while :; do
   still=''; last=''
-  left=$((deep_deadline - SECONDS)); mt=$((left < 10 ? (left < 3 ? 3 : left) : 10))
   for path in $pending; do
+    left=$((deep_deadline - SECONDS)); mt=$((left < 10 ? (left < 3 ? 3 : left) : 10))   # 요청마다 남은 시간으로 줄인다(최소 3초)
     : > "$work/deep.html"
     out="$(curl -sS --max-time "$mt" -o "$work/deep.html" -w '%{http_code} %{content_type}' "$base$path" 2>"$work/err.txt")" || out="000 -"
     read -r code type <<< "$out"
