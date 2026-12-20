@@ -107,6 +107,10 @@ jobs:
             # 그 배포의 기록이 끝났는지(manifest.txt) 확인한 뒤에만 기록을 남긴다
             aws s3api head-object --bucket "$BUCKET" --key "_deploys/$to/manifest.txt" > /dev/null \
               || { echo "::error::_deploys/$to 에 끝난 배포 기록(manifest.txt)이 없습니다"; aws s3 ls "s3://$BUCKET/_deploys/" | awk '{ print $2 }' | tr '\n' ' ' || true; exit 1; }
+            # 되돌릴 배포본도 새 배포와 같은 형식 검사를 거친다. 검사 도입 전 배포본에 위험 파일이 있으면 아무것도 쓰기 전에 멈춘다(#279)
+            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$to/" --output json \
+              | jq -r --arg p "_deploys/$to/" '.Contents[]?.Key | ltrimstr($p)' \
+              | scripts/check-dist-files.sh --keys
             printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
           fi
           echo "$to" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $to"; exit 1; }
