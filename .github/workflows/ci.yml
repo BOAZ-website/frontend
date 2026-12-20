@@ -38,3 +38,6 @@ jobs:
 
       - name: Build
         run: pnpm run build
+
+      - name: Check build output files
+        run: scripts/check-dist-files.sh dist

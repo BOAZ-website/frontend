@@ -61,6 +61,10 @@ jobs:
           VITE_APP_URL: ${{ vars.VITE_APP_URL }}
           # TODO: 배포 주소 변경
 
+      # DB 덤프·백업·환경 변수·압축 파일이 빌드 결과물에 섞이면 AWS에 접속하기 전에 멈춘다(#279)
+      - name: Check build output files
+        run: scripts/check-dist-files.sh dist
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
