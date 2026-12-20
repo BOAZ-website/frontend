@@ -109,7 +109,7 @@ jobs:
               || { echo "::error::_deploys/$to 에 끝난 배포 기록(manifest.txt)이 없습니다"; aws s3 ls "s3://$BUCKET/_deploys/" | awk '{ print $2 }' | tr '\n' ' ' || true; exit 1; }
             # 되돌릴 배포본도 새 배포와 같은 형식 검사를 거친다. 검사 도입 전 배포본에 위험 파일이 있으면 아무것도 쓰기 전에 멈춘다(#279)
             aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$to/" --output json \
-              | jq -r --arg p "_deploys/$to/" '.Contents[]?.Key | ltrimstr($p)' \
+              | jq -r --arg p "_deploys/$to/" '.Contents[]?.Key | ltrimstr($p) | if test("[\n\r]") then error("줄바꿈이 든 키는 되돌릴 수 없습니다: \(@json)") else . end' \
               | scripts/check-dist-files.sh --keys
             printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
           fi
