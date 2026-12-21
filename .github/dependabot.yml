@@ -1,0 +1,34 @@
+# Dependabot 버전 업데이트 설정(engineering-playbook conventions/repos.md "보안 설정")
+# 주 1회 기본 브랜치로 PR을 올림. minor·patch는 생태계별 묶음 PR 하나로, major는 따로 올라옴
+# 제목 접두어 "[Chore] "는 repo-rule-keeper 제목 검사용(끝 공백이 있어야 Dependabot이 콜론을 붙이지 않음)
+# labels: []는 Dependabot 기본 라벨(dependencies 등)을 끔. 작업 종류 라벨은 repo-rule-keeper가 붙임
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    commit-message:
+      prefix: "[Chore] "
+    labels: []
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    commit-message:
+      prefix: "[Chore] "
+    labels: []
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
