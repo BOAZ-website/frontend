@@ -47,7 +47,7 @@
 | 배포: `index.html` 교체 뒤, 무효화나 live 기록 전(업로드 step 시간 초과 8분 포함) | pending=새 배포, `index.html`=새 배포, live=예전 배포. 배포 후 점검은 이 경우에도 돎 | 새 버전이 서비스 중일 수 있고 캐시에 예전·새 버전이 섞임 | 같은 실행 Re-run이 기본. 빈 입력 되돌리기는 live(예전 배포)로 가므로 예전 버전으로 돌리려 할 때만 씀. Re-run은 새 배포 ID로 다시 배포하고, 그 배포의 prev는 실패한 배포(이미 서비스된 pending)가 됨. 그래서 Re-run 전에 live ID(마지막 정상 배포)를 적어 두고, 나중에 정상 버전으로 돌아갈 때는 그 ID를 직접 입력함 |
 | 배포 후 점검 실패 | 업로드가 끝났으면 live=새 배포, pending 없음. 업로드가 `index.html` 교체 뒤 끊겼으면(위 행) pending=새 배포, live=예전 배포. 정리 단계는 건너뜀 | `index.html` 대기 5분 초과나 "점검 시간을 넘겨 요청하지 않음"은 CDN 지연일 수 있음. 참조 파일 404·MIME 오류는 빈 화면. 딥링크(`/apply` 등) 403은 `/`는 열려도 바로 들어오는 사용자만 막힘(CloudFront 함수·배포 설정 문제, #271) | 되돌리기 전에 `_deploys/live.txt`, `_deploys/pending.txt`, 루트 `index.html`의 배포 ID를 확인함. 빈 입력 되돌리기는 pending이 없으면 prev, pending이 live와 다르면 기존 live로 돌아감. 점검을 다시 해 봄. 참조 파일 오류가 계속되면 되돌리기, 딥링크 403이 계속되면 프론트 되돌리기로는 고쳐지지 않으므로 product-infra 담당에게 CloudFront 함수 연결을 확인 요청, 캐시 헤더만 틀리면 고쳐서 다시 배포. 화면이 계속 깨지면 [`process/incident.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/incident.md) 기준으로 장애 판단 |
 | 배포: 정리 단계 실패 | 배포는 정상 | 없음 | 조치 없음. 다음 배포가 다시 정리함 |
-| 되돌리기: 대상 형식 오류, `manifest.txt` 없음 | 바뀐 것 없음 | 없음 | 배포 ID를 다시 입력 |
+| 되돌리기: 대상 형식 오류, `manifest.txt`·`index.html` 없음, 위험 파일 검사 실패(첫 실행과 Re-run 모두 같은 검사를 거침) | 바뀐 것 없음 | 없음 | 배포 ID를 다시 입력 |
 | 되돌리기: 해시 파일 누락 | 실행 기록과 pending=대상이 남음. live와 `index.html`은 그대로 | 없음 | 다른 배포 ID를 직접 입력해 새로 실행. 빈 입력으로 새로 실행하면 pending이 live와 달라 지금 live로 "복원"되므로 원하는 결과가 아님 |
 | 되돌리기: 복사나 무효화 도중 실패 | pending=대상. 공개 파일과 `index.html`이 일부 바뀌었을 수 있음 | 섞일 수 있음 | 같은 실행 Re-run(처음 기록을 다시 씀). 새 실행이 아님 |
 | 되돌리기 Re-run이 "이 롤백 이후 다른 전환이 있었음"으로 멈춤 | 바뀐 것 없음 | 없음 | 새 실행으로 대상을 다시 고름 |
