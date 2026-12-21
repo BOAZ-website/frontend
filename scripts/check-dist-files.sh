@@ -19,7 +19,7 @@ check() {
 }
 
 if [ "${1:-}" = "--keys" ]; then
-  while IFS= read -r key; do
+  while IFS= read -r key || [ -n "$key" ]; do
     [ -n "$key" ] && check "$key"
   done
   where="키 목록"
