@@ -103,13 +103,22 @@ jobs:
               # shortcut: 이 워크플로 도입 전 운영본은 기록이 없어, 도입 후 첫 배포는 여기로 되돌릴 수 없다. 이전 커밋을 다시 배포한다
               [ -n "$to" ] || { echo "::error::$LIVE 의 직전 배포 기록이 없습니다. 되돌릴 배포 ID를 직접 입력하세요. 새 배포 방식의 첫 배포라면 이전 커밋을 다시 배포해야 합니다"; exit 1; }
             fi
-            echo "$to" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $to"; exit 1; }
-            # 그 배포의 기록이 끝났는지(manifest.txt) 확인한 뒤에만 기록을 남긴다
-            aws s3api head-object --bucket "$BUCKET" --key "_deploys/$to/manifest.txt" > /dev/null \
-              || { echo "::error::_deploys/$to 에 끝난 배포 기록(manifest.txt)이 없습니다"; aws s3 ls "s3://$BUCKET/_deploys/" | awk '{ print $2 }' | tr '\n' ' ' || true; exit 1; }
-            printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
+            NEW_REC=1   # 첫 실행. 기록은 아래 검사를 모두 통과한 뒤에 남긴다
           fi
           echo "$to" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $to"; exit 1; }
+          # 첫 실행과 재실행 모두 같은 검사를 거친 뒤에만 아무것이든 쓴다(pending, 기록)
+          # 그 배포의 기록이 끝났는지(manifest.txt), 마지막에 복사할 index.html이 있는지 확인한다
+          for key in manifest.txt index.html; do
+            aws s3api head-object --bucket "$BUCKET" --key "_deploys/$to/$key" > /dev/null \
+              || { echo "::error::_deploys/$to 에 $key 가 없습니다(끝나지 않은 배포 기록)"; aws s3 ls "s3://$BUCKET/_deploys/" | awk '{ print $2 }' | tr '\n' ' ' || true; exit 1; }
+          done
+          # 되돌릴 배포본도 새 배포와 같은 형식 검사를 거친다. 검사 도입 전 배포본에 위험 파일이 있으면 아무것도 쓰기 전에 멈춘다(#279)
+          aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$to/" --output json \
+            | jq -r --arg p "_deploys/$to/" '.Contents[]?.Key | ltrimstr($p) | if test("[\n\r]") then error("줄바꿈이 든 키는 되돌릴 수 없습니다: \(@json)") else . end' \
+            | scripts/check-dist-files.sh --keys
+          if [ -n "${NEW_REC:-}" ]; then
+            printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
+          fi
           echo "현재: ${from:-없음} → 되돌릴 배포: $to"
 
           aws s3 cp "s3://$BUCKET/_deploys/$to/manifest.txt" manifest.txt
