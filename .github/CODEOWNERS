@@ -1,3 +1,7 @@
 # 워크플로 파일과 CODEOWNERS 변경은 master 팀(서비스운영팀장) 승인 필수(engineering-playbook conventions/repos.md "룰셋 표준")
 /.github/workflows/ @BOAZ-website/master
 /.github/CODEOWNERS @BOAZ-website/master
+
+# 의존성 선언 변경(Dependabot 업데이트 PR 포함)은 담당 팀 리뷰 자동 요청(engineering-playbook conventions/repos.md "보안 설정")
+/package.json @BOAZ-website/2nd-frontend
+/pnpm-lock.yaml @BOAZ-website/2nd-frontend
