@@ -1,0 +1,140 @@
+const KEY = 'chunk-reload-build';
+
+type ChunkReload = typeof import('./chunk-reload');
+
+const load = async (build = 'build-A'): Promise<ChunkReload> => {
+  vi.resetModules();
+  const mod = await import('./chunk-reload');
+  mod.initChunkReload(build);
+  return mod;
+};
+
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(true);
+});
+
+describe('isChunkLoadError', () => {
+  it.each([
+    'Failed to fetch dynamically imported module: https://x/a.js',
+    'error loading dynamically imported module: https://x/a.js',
+    'Importing a module script failed.',
+    'Unable to preload CSS for /assets/a.css',
+  ])('브라우저 문구 "%s"는 chunk 오류다', async (message) => {
+    const { isChunkLoadError } = await load();
+    expect(isChunkLoadError(new TypeError(message))).toBe(true);
+  });
+
+  it('name이 ChunkLoadError이면 chunk 오류다', async () => {
+    const { isChunkLoadError } = await load();
+    const error = new Error('아무 문구');
+    error.name = 'ChunkLoadError';
+    expect(isChunkLoadError(error)).toBe(true);
+  });
+
+  it('일반 Error는 chunk 오류가 아니다', async () => {
+    const { isChunkLoadError } = await load();
+    expect(isChunkLoadError(new Error('boom'))).toBe(false);
+  });
+
+  it('Error가 아닌 값은 chunk 오류가 아니다', async () => {
+    const { isChunkLoadError } = await load();
+    expect(isChunkLoadError('Failed to fetch dynamically imported module')).toBe(false);
+  });
+});
+
+describe('tryReload', () => {
+  it('오프라인이면 false를 돌려주고 기록하지 않는다', async () => {
+    vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+    const { tryReload } = await load();
+
+    expect(tryReload('/a')).toBe(false);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('첫 실패는 true를 돌려주고 빌드·경로·횟수를 기록한다', async () => {
+    const { tryReload } = await load();
+
+    expect(tryReload('/a')).toBe(true);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+  });
+
+  it('새로고침한 페이지가 아직 열리지 않았으면 false이고 기록을 바꾸지 않는다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n/a\n1');
+    const { tryReload } = await load();
+
+    expect(tryReload('/a')).toBe(false);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+  });
+
+  it('markPageLoaded로 그 페이지가 열린 뒤에는 다시 허용하고 횟수를 2로 올린다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n/a\n1');
+    const { tryReload, markPageLoaded } = await load();
+
+    markPageLoaded('/a');
+
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n1');
+    expect(tryReload('/a')).toBe(true);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n2');
+  });
+
+  it('다른 페이지가 열려도 실패한 페이지의 기록은 비우지 않는다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n/a\n1');
+    const { markPageLoaded } = await load();
+
+    markPageLoaded('/other');
+
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+  });
+
+  it('같은 빌드에서 3번째 시도는 false이다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n\n2');
+    const { tryReload } = await load();
+
+    expect(tryReload('/a')).toBe(false);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n2');
+  });
+
+  it('빌드가 바뀌면 횟수를 처음부터 센다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n/a\n2');
+    const { tryReload } = await load('build-B');
+
+    expect(tryReload('/a')).toBe(true);
+    expect(sessionStorage.getItem(KEY)).toBe('build-B\n/a\n1');
+  });
+
+  it('횟수 칸이 없는 이전 형식 기록은 1회로 본다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n');
+    const { tryReload } = await load();
+
+    expect(tryReload('/a')).toBe(true);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n2');
+  });
+
+  it('이미 새로고침을 시작했으면 다시 호출해도 true이고 기록은 그대로다', async () => {
+    const { tryReload } = await load();
+    tryReload('/a');
+
+    expect(tryReload('/b')).toBe(true);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+  });
+});
+
+describe('loadPage', () => {
+  it('chunk 오류가 아니면 오류를 그대로 던진다', async () => {
+    const { loadPage } = await load();
+    const error = new Error('boom');
+
+    await expect(loadPage(() => Promise.reject(error))).rejects.toBe(error);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('성공하면 모듈을 돌려주고 새로고침 기록의 경로 칸을 비운다', async () => {
+    sessionStorage.setItem(KEY, `build-A\n${window.location.pathname}\n1`);
+    const { loadPage } = await load();
+    const module = { default: 'page' };
+
+    await expect(loadPage(() => Promise.resolve(module))).resolves.toBe(module);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n1');
+  });
+});
