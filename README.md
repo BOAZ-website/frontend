@@ -47,7 +47,7 @@ pnpm format        # Prettier
 ```
 
 ### 테스트
-Node.js `^22.22.2`, `^24.15.0` 또는 `>=26.0.0`이 필요합니다(jsdom 31 기준, Node 20 미지원). CI는 Node 24를 씁니다.
+Node.js `^22.22.2`, `^24.15.0` 또는 `>=26.0.0`이 필요합니다(jsdom 31 기준, Node 20 미지원). CI는 Node 24를 쓰며, 로컬은 `.nvmrc`(24)를 따르면 됩니다.
 
 ```bash
 pnpm test            # Vitest 1회 실행

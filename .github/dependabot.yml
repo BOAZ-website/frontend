@@ -21,6 +21,9 @@ updates:
       prefix: '[Deps] '
     labels: ['📦 DEPENDENCIES']
     groups:
+      # vitest와 @vitest/coverage-v8은 같은 버전이어야 해서 package.json에서 정확히 고정하고, major를 포함해 한 PR로 함께 올림
+      vitest:
+        patterns: ['vitest', '@vitest/*']
       minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
