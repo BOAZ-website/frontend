@@ -1,0 +1,14 @@
+# Codecov 설정: PR 테스트 커버리지 표시(#325)
+# 머지를 막지 않음. 검사는 정보 표시만 하고 룰셋 필수 검사에 넣지 않음
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment:
+  layout: 'header, diff, files, footer' # diff: 전체 커버리지 전후 수치 표
+  require_changes: false # 커버리지 변화가 없어도 댓글을 갱신해 수치를 보여 줌
+  hide_project_coverage: false # 전체(project) 커버리지 변화도 댓글에 표시

@@ -9,9 +9,21 @@ const load = async (build = 'build-A'): Promise<ChunkReload> => {
   return mod;
 };
 
+const originalLocation = window.location;
+let reload: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
-  sessionStorage.clear();
   vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(true);
+  // jsdom은 location.reload를 구현하지 않아 "Not implemented: navigation" 경고가 나므로 막아 두고 호출 여부를 검증함
+  reload = vi.fn();
+  Object.defineProperty(window, 'location', {
+    value: { ...originalLocation, pathname: originalLocation.pathname, reload },
+    configurable: true,
+  });
+});
+
+afterEach(() => {
+  Object.defineProperty(window, 'location', { value: originalLocation, configurable: true });
 });
 
 describe('isChunkLoadError', () => {
@@ -50,6 +62,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/a')).toBe(false);
     expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('첫 실패는 true를 돌려주고 빌드·경로·횟수를 기록한다', async () => {
@@ -57,6 +70,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/a')).toBe(true);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('새로고침한 페이지가 아직 열리지 않았으면 false이고 기록을 바꾸지 않는다', async () => {
@@ -65,6 +79,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/a')).toBe(false);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('markPageLoaded로 그 페이지가 열린 뒤에는 다시 허용하고 횟수를 2로 올린다', async () => {
@@ -76,6 +91,7 @@ describe('tryReload', () => {
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n1');
     expect(tryReload('/a')).toBe(true);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n2');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('다른 페이지가 열려도 실패한 페이지의 기록은 비우지 않는다', async () => {
@@ -93,6 +109,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/a')).toBe(false);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n2');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('빌드가 바뀌면 횟수를 처음부터 센다', async () => {
@@ -101,6 +118,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/a')).toBe(true);
     expect(sessionStorage.getItem(KEY)).toBe('build-B\n/a\n1');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('횟수 칸이 없는 이전 형식 기록은 1회로 본다', async () => {
@@ -109,6 +127,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/a')).toBe(true);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n2');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('이미 새로고침을 시작했으면 다시 호출해도 true이고 기록은 그대로다', async () => {
@@ -117,6 +136,7 @@ describe('tryReload', () => {
 
     expect(tryReload('/b')).toBe(true);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n/a\n1');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -127,6 +147,7 @@ describe('loadPage', () => {
 
     await expect(loadPage(() => Promise.reject(error))).rejects.toBe(error);
     expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('chunk 오류이고 새로고침이 허용되면 끝나지 않는 Promise를 돌려주고 복구 기록을 남긴다', async () => {
@@ -135,9 +156,13 @@ describe('loadPage', () => {
     const settled = vi.fn();
 
     loadPage(() => Promise.reject(error)).then(settled, settled);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // 거부 처리와 then 핸들러가 모두 끝나도록 마이크로태스크를 충분히 비움
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
 
     expect(settled).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem(KEY)).toBe(`build-A\n${window.location.pathname}\n1`);
   });
 
@@ -148,6 +173,7 @@ describe('loadPage', () => {
 
     await expect(loadPage(() => Promise.reject(error))).rejects.toBe(error);
     expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n2');
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('chunk 오류이고 오프라인이면 원래 오류를 던진다', async () => {
@@ -157,6 +183,7 @@ describe('loadPage', () => {
 
     await expect(loadPage(() => Promise.reject(error))).rejects.toBe(error);
     expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('성공하면 모듈을 돌려주고 새로고침 기록의 경로 칸을 비운다', async () => {
