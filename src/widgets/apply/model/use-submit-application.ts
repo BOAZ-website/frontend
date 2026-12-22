@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 
 import { AccountChangedError } from '@/shared/api/client';
 import { submitApplication } from '@/shared/api/recruitment';
