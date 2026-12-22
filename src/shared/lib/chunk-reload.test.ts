@@ -129,6 +129,36 @@ describe('loadPage', () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
+  it('chunk 오류이고 새로고침이 허용되면 끝나지 않는 Promise를 돌려주고 복구 기록을 남긴다', async () => {
+    const { loadPage } = await load();
+    const error = new TypeError('Failed to fetch dynamically imported module: https://x/a.js');
+    const settled = vi.fn();
+
+    loadPage(() => Promise.reject(error)).then(settled, settled);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(settled).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(KEY)).toBe(`build-A\n${window.location.pathname}\n1`);
+  });
+
+  it('chunk 오류라도 새로고침이 막혀 있으면 원래 오류를 던지고 기록을 바꾸지 않는다', async () => {
+    sessionStorage.setItem(KEY, 'build-A\n\n2');
+    const { loadPage } = await load();
+    const error = new TypeError('Failed to fetch dynamically imported module: https://x/a.js');
+
+    await expect(loadPage(() => Promise.reject(error))).rejects.toBe(error);
+    expect(sessionStorage.getItem(KEY)).toBe('build-A\n\n2');
+  });
+
+  it('chunk 오류이고 오프라인이면 원래 오류를 던진다', async () => {
+    vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+    const { loadPage } = await load();
+    const error = new TypeError('Importing a module script failed.');
+
+    await expect(loadPage(() => Promise.reject(error))).rejects.toBe(error);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
   it('성공하면 모듈을 돌려주고 새로고침 기록의 경로 칸을 비운다', async () => {
     sessionStorage.setItem(KEY, `build-A\n${window.location.pathname}\n1`);
     const { loadPage } = await load();

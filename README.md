@@ -47,6 +47,8 @@ pnpm format        # Prettier
 ```
 
 ### 테스트
+Node 24 이상이 필요합니다(Vitest 5·jsdom 31이 Node 20을 지원하지 않음).
+
 ```bash
 pnpm test            # Vitest 1회 실행
 pnpm test:coverage   # 커버리지(coverage/lcov.info) 포함

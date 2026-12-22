@@ -3,6 +3,7 @@ import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 
 type Client = typeof import('./client');
 type Adapter = (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
 
+const MAX_ADAPTER_CALLS = 20;
 const REFRESH_URL = '/api/v1/auth/user/refresh';
 
 const tokenOf = (sub: string, tag = 's') => `h.${btoa(JSON.stringify({ sub }))}.${tag}`;
@@ -36,7 +37,13 @@ let adapter: ReturnType<typeof vi.fn<Adapter>>;
 const setup = async (impl: Adapter) => {
   vi.resetModules();
   client = await import('./client');
-  adapter = vi.fn<Adapter>(impl);
+  // 재시도 방지(_retry)가 깨지면 401 재시도가 끝없이 이어지므로, 호출 수가 넘으면 config 없는 오류로 끊음
+  adapter = vi.fn<Adapter>(async (config) => {
+    if (adapter.mock.calls.length > MAX_ADAPTER_CALLS) {
+      throw new Error('어댑터 호출이 상한을 넘었다(재시도 폭주)');
+    }
+    return impl(config);
+  });
   client.instance.defaults.adapter = adapter;
 };
 

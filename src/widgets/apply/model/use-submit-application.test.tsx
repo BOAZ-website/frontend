@@ -26,7 +26,9 @@ const renderSubmit = (onSubmitted?: () => void) => {
 };
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  alertMock.mockReset();
+  navigate.mockReset();
+  vi.mocked(submitApplication).mockReset();
   vi.stubGlobal('alert', alertMock);
 });
 
