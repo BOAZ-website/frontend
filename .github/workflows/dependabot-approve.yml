@@ -1,0 +1,10 @@
+# Dependabot minor·patch PR 봇 승인 호출 파일 견본. 저장소 .github/workflows/에 같은 이름(dependabot-approve.yml)으로 복사. 원본 변경은 조직 .github 저장소의 v1 태그 이동으로 반영됨
+# 승인만 하며 머지는 처리 담당 팀원이 직접 함(engineering-playbook conventions/repos.md "보안 설정")
+name: '🤖 dependabot-approve'
+on:
+  pull_request: { types: [opened, synchronize, reopened] }
+permissions: { contents: read, pull-requests: write }
+jobs:
+  approve:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: BOAZ-website/.github/.github/workflows/dependabot-approve.yml@v1
