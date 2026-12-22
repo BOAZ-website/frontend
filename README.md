@@ -46,6 +46,12 @@ pnpm lint:css      # Stylelint
 pnpm format        # Prettier
 ```
 
+### 테스트
+```bash
+pnpm test            # Vitest 1회 실행
+pnpm test:coverage   # 커버리지(coverage/lcov.info) 포함
+```
+
 ### API 타입 생성
 > Node.js를 사용하여 OpenAPI 3.0 및 3.1 스키마를 빠르게 TypeScript로 변환해주는 [OpenAPI TypeScript](https://github.com/openapi-ts/openapi-typescript) 라이브러리를 사용합니다.
 
