@@ -60,10 +60,6 @@ const expiringServer: Adapter = async (config) => {
   throw failure(config, 401);
 };
 
-beforeEach(() => {
-  localStorage.clear();
-});
-
 describe('요청 헤더', () => {
   it('토큰이 있으면 Authorization Bearer를 붙인다', async () => {
     localStorage.setItem('access_token', OLD);
@@ -199,6 +195,112 @@ describe('401 토큰 갱신', () => {
 
     expect(localStorage.getItem('access_token')).toBe(otherTab);
     expect(callsTo('/x')).toHaveLength(1);
+  });
+
+  it('401을 받은 시점에 이미 다른 계정이면 refresh 없이 AccountChangedError이다', async () => {
+    localStorage.setItem('access_token', OLD);
+    await setup(async (config) => {
+      localStorage.setItem('access_token', tokenOf('2'));
+      throw failure(config, 401);
+    });
+
+    await expect(client.get('/x')).rejects.toBeInstanceOf(client.AccountChangedError);
+
+    expect(callsTo(REFRESH_URL)).toHaveLength(0);
+    expect(callsTo('/x')).toHaveLength(1);
+  });
+
+  it('대기하던 요청이 깨어났을 때 계정이 바뀌어 있으면 재시도하지 않는다', async () => {
+    localStorage.setItem('access_token', OLD);
+    let openGate!: () => void;
+    const gate = new Promise<void>((resolve) => (openGate = resolve));
+    await setup(async (config) => {
+      if (isRefresh(config)) {
+        await gate;
+      }
+      return expiringServer(config);
+    });
+    // 대기열에 들어간 요청(/b)의 계정 비교: 들어갈 때는 같은 계정, 깨어날 때는 다른 계정으로 돌려줌
+    const { tokenStorage } = await import('@/shared/auth/token-storage');
+    vi.spyOn(tokenStorage, 'getUserId').mockReturnValueOnce('1').mockReturnValueOnce('2');
+
+    // /a는 계정을 고정하지 않아 갱신을 시작하고, /b는 계정 1로 고정해 대기열에 들어감
+    const results = Promise.allSettled([
+      client.get('/a', { _ownerId: null }),
+      client.get('/b', { _ownerId: '1' }),
+    ]);
+    await vi.waitFor(() => expect(callsTo('/a').length + callsTo('/b').length).toBe(2));
+    await flush();
+    openGate();
+
+    const [a, b] = await results;
+    expect(a).toMatchObject({ status: 'fulfilled', value: 'ok' });
+    expect(b).toMatchObject({ status: 'rejected' });
+    expect((b as PromiseRejectedResult).reason).toBeInstanceOf(client.AccountChangedError);
+    expect(callsTo('/b')).toHaveLength(1);
+  });
+
+  it('refresh로 받은 새 토큰의 계정이 원래 계정과 다르면 저장하지 않고 AccountChangedError이다', async () => {
+    localStorage.setItem('access_token', OLD);
+    await setup(async (config) => {
+      if (isRefresh(config)) {
+        return ok(config, { data: { access_token: tokenOf('2') } });
+      }
+      throw failure(config, 401);
+    });
+
+    await expect(client.get('/x')).rejects.toBeInstanceOf(client.AccountChangedError);
+
+    expect(localStorage.getItem('access_token')).toBe(OLD);
+    expect(callsTo('/x')).toHaveLength(1);
+  });
+
+  it('refresh가 실패한 시점에 이미 다른 세션이면 그 세션의 토큰을 지우지 않는다', async () => {
+    localStorage.setItem('access_token', OLD);
+    const refreshError = new Error('refresh down');
+    const otherTab = tokenOf('2');
+    await setup(async (config) => {
+      if (isRefresh(config)) {
+        localStorage.setItem('access_token', otherTab);
+        throw refreshError;
+      }
+      throw failure(config, 401);
+    });
+
+    await expect(client.get('/x')).rejects.toBe(refreshError);
+
+    expect(localStorage.getItem('access_token')).toBe(otherTab);
+  });
+
+  it('로그아웃 요청이 401이어도 refresh를 시도하지 않는다', async () => {
+    localStorage.setItem('access_token', OLD);
+    await setup(async (config) => {
+      throw failure(config, 401);
+    });
+
+    await expect(client.instance.post('/api/v1/auth/user/logout')).rejects.toMatchObject({
+      response: { status: 401 },
+    });
+
+    expect(callsTo(REFRESH_URL)).toHaveLength(0);
+  });
+
+  // 운영(DEV=false)에서만 홈으로 보냄. location은 jsdom이 이동을 구현하지 않아 스텁으로 바꿈
+  it.each([
+    ['운영에서는 홈으로 이동한다', false, '/'],
+    ['개발에서는 이동하지 않는다', true, '/start'],
+  ])('refresh가 실패하면 토큰을 지우고 %s', async (_name, dev, href) => {
+    vi.stubEnv('DEV', dev);
+    vi.stubGlobal('location', { href: '/start' });
+    localStorage.setItem('access_token', OLD);
+    await setup(async (config) => {
+      throw failure(config, 401);
+    });
+
+    await expect(client.get('/x')).rejects.toBeDefined();
+
+    expect(localStorage.getItem('access_token')).toBeNull();
+    expect(window.location.href).toBe(href);
   });
 
   it('재시도 요청이 또 401이면 다시 재시도하지 않는다', async () => {

@@ -32,10 +32,6 @@ beforeEach(() => {
   vi.stubGlobal('alert', alertMock);
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe('useSubmitApplication', () => {
   it('공고 ID와 계정을 넘겨 제출한다', async () => {
     vi.mocked(submitApplication).mockResolvedValue({} as never);

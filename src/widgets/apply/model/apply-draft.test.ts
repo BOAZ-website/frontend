@@ -9,10 +9,6 @@ import {
 
 const draft = { personalInfo: { name: '홍길동' }, answers: { q1: '답변' } };
 
-beforeEach(() => {
-  localStorage.clear();
-});
-
 describe('초안 키', () => {
   it('계정과 공고 ID를 넣은 키로 저장한다', () => {
     saveLocalDraft(12, '7', draft);
