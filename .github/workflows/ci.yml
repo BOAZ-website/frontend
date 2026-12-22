@@ -8,6 +8,7 @@ jobs:
   ci:
     name: Lint & Type Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -21,7 +22,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -35,6 +36,9 @@ jobs:
 
       - name: Type Check
         run: pnpm run check-types
+
+      - name: Test
+        run: pnpm run test:coverage
 
       - name: Build
         run: pnpm run build
