@@ -39,6 +39,26 @@ describe('PersonalInfoSection 드롭다운', () => {
     expect(screen.getByRole('button', { name: '학기 2학기' })).toHaveFocus();
   });
 
+  it('열린 동안 버튼이나 바깥을 눌러도 포커스를 옮기지 않아 click에서 한 번만 닫힌다', () => {
+    render(<Section />);
+    const trigger = screen.getByRole('button', { name: '학기' });
+
+    // 닫혀 있을 때는 막지 않는다. fireEvent는 preventDefault되면 false를 돌려준다.
+    expect(fireEvent.mouseDown(trigger)).toBe(true);
+    fireEvent.click(trigger);
+    expect(fireEvent.mouseDown(trigger)).toBe(false);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    const backdrop = trigger.parentElement!.previousElementSibling!;
+    // pointerdown을 막으면 모바일 WebKit에서 click이 오지 않는다.
+    expect(fireEvent.pointerDown(backdrop)).toBe(true);
+    expect(fireEvent.mouseDown(backdrop)).toBe(false);
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   it('빈 칸은 오류 문구와 연결되고, 고르면 연결이 풀린다', () => {
     render(<Section showErrors />);
 
