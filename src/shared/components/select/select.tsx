@@ -191,6 +191,7 @@ const Select = <T extends SelectValue>({
           data-empty={!selected}
           data-error={!!errorId}
           aria-describedby={errorId}
+          aria-invalid={errorId ? true : undefined}
           aria-label={accessibleLabel}
           aria-expanded={isOpen}
           aria-haspopup="listbox"

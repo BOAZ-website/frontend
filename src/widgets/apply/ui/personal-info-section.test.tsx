@@ -65,9 +65,11 @@ describe('PersonalInfoSection 드롭다운', () => {
     expect(screen.getByRole('button', { name: '학년' })).toHaveAccessibleDescription(
       '필수 입력 항목입니다.'
     );
+    expect(screen.getByRole('button', { name: '학년' })).toBeInvalid();
     pick('학년', '3학년');
 
     expect(screen.getByRole('button', { name: '학년 3학년' })).not.toHaveAccessibleDescription();
+    expect(screen.getByRole('button', { name: '학년 3학년' })).toBeValid();
   });
 
   it('달력에 없는 날짜이면 일 칸에 이유를 알려 준다', () => {
