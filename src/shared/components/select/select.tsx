@@ -196,6 +196,8 @@ const Select = <T extends SelectValue>({
           aria-haspopup="listbox"
           aria-controls={isOpen ? `${id}-list` : undefined}
           disabled={options.length === 0}
+          // Safari는 누른 버튼에 포커스를 주지 않아 목록이 blur로 닫힌 뒤 click이 다시 연다. 열려 있을 때는 포커스를 유지한다.
+          onMouseDown={(event) => isOpen && event.preventDefault()}
           onClick={() => (isOpen ? close(true) : open())}
           onKeyDown={(event) => {
             if (!isOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
