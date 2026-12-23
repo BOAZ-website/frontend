@@ -29,8 +29,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       // 키에 계정이 없어 남겨 두면 다음 로그인 사용자에게 이전 이름이 보일 수 있음
       queryClient.removeQueries({ queryKey: ['user', 'me'] });
     };
+    // storage 이벤트는 다른 탭이 저장소를 바꿨을 때만 옴
+    const handleStorage = () => {
+      if (!tokenStorage.get()) {
+        handleExpired();
+      }
+    };
     window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
-    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, [queryClient]);
 
   const login = (token: string) => {
