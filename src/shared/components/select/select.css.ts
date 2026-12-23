@@ -169,8 +169,11 @@ export const fieldOption = style({
   outline: 'none',
   ...typography.body5_rg_16,
   selectors: {
-    '&[data-active="true"]': { backgroundColor: themeVars.color.grayscale[800] },
     '&[aria-selected="true"]': { color: themeVars.color.primary[100] },
+    '&[data-active="true"]': {
+      backgroundColor: themeVars.color.grayscale[600],
+      color: themeVars.color.grayscale.white,
+    },
   },
   '@media': {
     '(forced-colors: active)': {
