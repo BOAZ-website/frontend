@@ -8,13 +8,17 @@ import {
   MONTHS,
   SEMESTERS,
 } from '@/widgets/apply/apply-dropdown';
-import { usePersonalInfoForm } from '@/widgets/apply/model/use-personal-info-form';
+import {
+  hasValidBirthDate,
+  hasValidDates,
+  usePersonalInfoForm,
+} from '@/widgets/apply/model/use-personal-info-form';
 import TableQuestion from '@/widgets/apply/ui/table-question';
 import type { MilitaryStatus, QuestionResponse, Track } from '@/shared/api/types';
 import ArrowRight from '@/shared/assets/icons/ic_arrow_right.svg?react';
 import WarningIcon from '@/shared/assets/icons/ic_warning.svg?react';
-import DropdownField from '@/shared/components/dropdown/dropdownField';
 import RadioGroup from '@/shared/components/radio-button/radio-group';
+import Select from '@/shared/components/select/select';
 import Textfield from '@/shared/components/textfield/textfield';
 import { getTrackFullLabel } from '@/shared/utils/track-label';
 
@@ -41,21 +45,31 @@ const preventEnter = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
 };
 
 const FieldError = ({
+  id,
   show,
   message = '필수 입력 항목입니다.',
 }: {
+  id?: string;
   show: boolean;
   message?: string;
 }) =>
   show ? (
-    <p className={styles.fieldError}>
+    <p id={id} className={styles.fieldError}>
       <WarningIcon width={16} height={16} />
       <span>{message}</span>
     </p>
   ) : null;
 
 // 드롭다운 여러 칸이 한 줄인 항목: 첫 번째 빈 칸 아래에만 오류를 표시함
-const RowFieldError = ({ show, emptyColumns }: { show: boolean; emptyColumns: boolean[] }) => {
+const RowFieldError = ({
+  id,
+  show,
+  emptyColumns,
+}: {
+  id: string;
+  show: boolean;
+  emptyColumns: boolean[];
+}) => {
   const firstEmpty = emptyColumns.indexOf(true);
   if (!show || firstEmpty === -1) {
     return null;
@@ -64,12 +78,37 @@ const RowFieldError = ({ show, emptyColumns }: { show: boolean; emptyColumns: bo
     <div className={styles.row}>
       {emptyColumns.map((_, i) => (
         <div key={i} className={styles.dropdownWrapper}>
-          <FieldError show={i === firstEmpty} />
+          <FieldError id={id} show={i === firstEmpty} />
         </div>
       ))}
     </div>
   );
 };
+
+const SelectField = ({
+  label,
+  options,
+  value,
+  errorId,
+  onChange,
+}: {
+  label: string;
+  options: string[];
+  value: string;
+  errorId?: string;
+  onChange: (value: string) => void;
+}) => (
+  <div className={styles.dropdownWrapper}>
+    <Select
+      variant="field"
+      label={label}
+      value={value}
+      options={options.map((option) => ({ value: option, label: option }))}
+      errorId={errorId}
+      onChange={onChange}
+    />
+  </div>
+);
 
 interface PersonalInfoSectionProps {
   formContext: ReturnType<typeof usePersonalInfoForm>;
@@ -141,6 +180,10 @@ const PersonalInfoSection = ({
           : null
       : null;
 
+  // 세 칸을 모두 골랐는데 달력에 없는 날짜(2월 30일 등)인 경우
+  const isNonexistentBirthDate =
+    !!form.birthYear && !!form.birthMonth && !!form.birthDay && !hasValidBirthDate(form);
+
   const handleNext = () => {
     setSubmitted(true);
     const hasEmptyRequired = [form.name, form.email, form.phone, form.university, form.major].some(
@@ -177,6 +220,7 @@ const PersonalInfoSection = ({
       form.gradSchoolPlan === null ||
       !form.academicGrade ||
       !form.semester ||
+      !hasValidDates(form) ||
       hasNoInterviewAnswer
     ) {
       window.alert(
@@ -216,39 +260,49 @@ const PersonalInfoSection = ({
           />
           <FieldError show={submitted && !form.name.trim()} />
         </div>
-        <div className={styles.groupContainer}>
+        <div
+          id="apply-field-birth"
+          role="group"
+          aria-label="생년월일"
+          tabIndex={-1}
+          className={styles.groupContainer}
+        >
           <div className={styles.row}>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="연도"
-                options={BIRTH_YEARS}
-                defaultValue={form.birthYear}
-                isError={submitted && !form.birthYear}
-                onChange={(v) => setField('birthYear', v)}
-              />
-            </div>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="월"
-                options={MONTHS}
-                defaultValue={form.birthMonth}
-                isError={submitted && !form.birthMonth}
-                onChange={(v) => setField('birthMonth', v)}
-              />
-            </div>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="일"
-                options={DAYS}
-                defaultValue={form.birthDay}
-                isError={submitted && !form.birthDay}
-                onChange={(v) => setField('birthDay', v)}
-              />
-            </div>
+            <SelectField
+              label="연도"
+              options={BIRTH_YEARS}
+              value={form.birthYear}
+              errorId={submitted && !form.birthYear ? 'apply-error-birth' : undefined}
+              onChange={(v) => setField('birthYear', v)}
+            />
+            <SelectField
+              label="월"
+              options={MONTHS}
+              value={form.birthMonth}
+              errorId={submitted && !form.birthMonth ? 'apply-error-birth' : undefined}
+              onChange={(v) => setField('birthMonth', v)}
+            />
+            <SelectField
+              label="일"
+              options={DAYS}
+              value={form.birthDay}
+              errorId={
+                submitted && (!form.birthDay || isNonexistentBirthDate)
+                  ? 'apply-error-birth'
+                  : undefined
+              }
+              onChange={(v) => setField('birthDay', v)}
+            />
           </div>
           <RowFieldError
+            id="apply-error-birth"
             show={submitted}
             emptyColumns={[!form.birthYear, !form.birthMonth, !form.birthDay]}
+          />
+          <FieldError
+            id="apply-error-birth"
+            show={submitted && isNonexistentBirthDate}
+            message="존재하지 않는 날짜입니다."
           />
         </div>
       </section>
@@ -344,57 +398,70 @@ const PersonalInfoSection = ({
 
       {/* 마지막 재학 학기 */}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>마지막 재학 학기</h2>
-        <div className={styles.groupContainer}>
+        <h2 id="apply-field-semester-title" className={styles.sectionTitle}>
+          마지막 재학 학기
+        </h2>
+        <div
+          id="apply-field-semester"
+          role="group"
+          aria-labelledby="apply-field-semester-title"
+          tabIndex={-1}
+          className={styles.groupContainer}
+        >
           <div className={styles.row}>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="학년"
-                options={ACADEMIC_GRADES}
-                defaultValue={form.academicGrade}
-                isError={submitted && !form.academicGrade}
-                onChange={(v) => setField('academicGrade', v)}
-              />
-            </div>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="학기"
-                options={SEMESTERS}
-                defaultValue={form.semester}
-                isError={submitted && !form.semester}
-                onChange={(v) => setField('semester', v)}
-              />
-            </div>
+            <SelectField
+              label="학년"
+              options={ACADEMIC_GRADES}
+              value={form.academicGrade}
+              errorId={submitted && !form.academicGrade ? 'apply-error-semester' : undefined}
+              onChange={(v) => setField('academicGrade', v)}
+            />
+            <SelectField
+              label="학기"
+              options={SEMESTERS}
+              value={form.semester}
+              errorId={submitted && !form.semester ? 'apply-error-semester' : undefined}
+              onChange={(v) => setField('semester', v)}
+            />
           </div>
-          <RowFieldError show={submitted} emptyColumns={[!form.academicGrade, !form.semester]} />
+          <RowFieldError
+            id="apply-error-semester"
+            show={submitted}
+            emptyColumns={[!form.academicGrade, !form.semester]}
+          />
         </div>
       </section>
 
       {/* 졸업 예정시점 */}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>졸업 예정시점</h2>
-        <div className={styles.groupContainer}>
+        <h2 id="apply-field-graduation-title" className={styles.sectionTitle}>
+          졸업 예정시점
+        </h2>
+        <div
+          id="apply-field-graduation"
+          role="group"
+          aria-labelledby="apply-field-graduation-title"
+          tabIndex={-1}
+          className={styles.groupContainer}
+        >
           <div className={styles.row}>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="졸업년도"
-                options={GRADUATION_YEARS}
-                defaultValue={form.graduationYear}
-                isError={submitted && !form.graduationYear}
-                onChange={(v) => setField('graduationYear', v)}
-              />
-            </div>
-            <div className={styles.dropdownWrapper}>
-              <DropdownField
-                label="졸업월"
-                options={MONTHS}
-                defaultValue={form.graduationMonth}
-                isError={submitted && !form.graduationMonth}
-                onChange={(v) => setField('graduationMonth', v)}
-              />
-            </div>
+            <SelectField
+              label="졸업년도"
+              options={GRADUATION_YEARS}
+              value={form.graduationYear}
+              errorId={submitted && !form.graduationYear ? 'apply-error-graduation' : undefined}
+              onChange={(v) => setField('graduationYear', v)}
+            />
+            <SelectField
+              label="졸업월"
+              options={MONTHS}
+              value={form.graduationMonth}
+              errorId={submitted && !form.graduationMonth ? 'apply-error-graduation' : undefined}
+              onChange={(v) => setField('graduationMonth', v)}
+            />
           </div>
           <RowFieldError
+            id="apply-error-graduation"
             show={submitted}
             emptyColumns={[!form.graduationYear, !form.graduationMonth]}
           />

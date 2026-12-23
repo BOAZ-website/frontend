@@ -11,7 +11,7 @@ import reactCompiler from 'eslint-plugin-react-compiler';
 
 export default tseslint.config(
   {
-    ignores: ['dist', 'node_modules', '*.config.js', '*.config.ts', 'build'],
+    ignores: ['dist', 'node_modules', '*.config.js', '*.config.ts', 'build', 'coverage'],
   },
 
   {

@@ -1,0 +1,51 @@
+# Dependabot 버전 업데이트 설정(engineering-playbook conventions/repos.md "보안 설정")
+# 주 1회 기본 브랜치로 PR을 올림. minor·patch는 생태계별 묶음 PR 하나로, major는 따로 올라옴
+# 제목 접두어 "[Deps] "는 repo-rule-keeper 제목 검사용. [Deps] PR에는 repo-rule-keeper가 DEPENDENCIES 라벨 하나만 남김(끝 공백이 있어야 Dependabot이 콜론을 붙이지 않음)
+# labels: 팀 라벨 형식의 DEPENDENCIES 하나만 붙임. 지정하지 않거나 빈 배열([])이면 기본 라벨(dependencies, 생태계 라벨)이 붙음(2026-12-22 확인)
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    # 새 버전이 나온 뒤 일정 기간이 지나야 PR을 올림(안정성·공급망 공격 대비, 2026-12-22 PM 결정). 보안 업데이트에는 적용되지 않음
+    cooldown:
+      default-days: 7
+      semver-major-days: 28
+      semver-minor-days: 7
+      semver-patch-days: 7
+    commit-message:
+      prefix: '[Deps] '
+    labels: ['📦 DEPENDENCIES']
+    # 실행 환경과 묶인 패키지의 major는 받지 않음(engineering-playbook conventions/repos.md "major 업데이트 처리" E 분류)
+    ignore:
+      # @types/node는 실제로 쓰는 Node.js(.nvmrc 24)와 major를 맞춤. Node.js를 올리는 PR에서 함께 올리고 이 줄을 지움(#330)
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+    groups:
+      # vitest와 @vitest/coverage-v8은 같은 버전이어야 해서 package.json에서 정확히 고정하고, major를 포함해 한 PR로 함께 올림
+      vitest:
+        patterns: ['vitest', '@vitest/*']
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Asia/Seoul
+    # 새 버전이 나온 뒤 일정 기간이 지나야 PR을 올림(안정성·공급망 공격 대비, 2026-12-22 PM 결정). 보안 업데이트에는 적용되지 않음
+    cooldown:
+      default-days: 7 # 이 생태계는 종류별 일수를 지원하지 않아 major도 7일
+    commit-message:
+      prefix: '[Deps] '
+    labels: ['📦 DEPENDENCIES']
+    groups:
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]

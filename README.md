@@ -20,7 +20,7 @@
 - **State Management**: TanStack Query
 - **HTTP Client**: Axios
 - **Linting**: ESLint, Prettier, Stylelint
-- **Git Hooks**: Lefthook + Commitlint
+- **Git Hooks**: Lefthook(커밋 메시지는 `commitlint.config.ts` 자체 스크립트로 검사)
 
 ## Getting Started 🔥
 
@@ -44,6 +44,14 @@ pnpm build
 pnpm lint          # ESLint
 pnpm lint:css      # Stylelint
 pnpm format        # Prettier
+```
+
+### 테스트
+Node.js `^22.22.2`, `^24.15.0` 또는 `>=26.0.0`이 필요합니다(jsdom 31 기준, Node 20 미지원). CI는 Node 24를 쓰며, 로컬은 `.nvmrc`(24)를 따르면 됩니다.
+
+```bash
+pnpm test            # Vitest 1회 실행
+pnpm test:coverage   # 커버리지(coverage/lcov.info) 포함
 ```
 
 ### API 타입 생성

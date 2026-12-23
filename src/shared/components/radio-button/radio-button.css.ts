@@ -42,6 +42,11 @@ export const radioCircle = style({
     transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
   },
   selectors: {
+    // input이 clip으로 숨겨져 있어 보이는 원에 포커스 링을 그림
+    [`${hiddenInput}:focus-visible + &`]: {
+      outline: `2px solid ${themeVars.color.sub.lightblue_100}`,
+      outlineOffset: '2px',
+    },
     [`${hiddenInput}:checked + &`]: {
       borderColor: themeVars.color.primary[100],
     },

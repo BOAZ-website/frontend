@@ -1,4 +1,4 @@
-# 이슈·댓글 규칙 호출 파일 견본. 저장소 .github/workflows/에 같은 이름(repo-rule-keeper-issue.yml)으로 복사. 원본 변경은 v2 태그 이동으로 반영됨
+# 이슈·댓글 규칙 호출 파일 견본. 저장소 .github/workflows/에 같은 이름(repo-rule-keeper-issue.yml)으로 복사. 원본 변경은 조직 .github 저장소의 v1 태그 이동으로 반영됨
 name: "🛡️ repo-rule-keeper (Issue)"
 on:
   issues: { types: [opened, edited, labeled, unlabeled, assigned, unassigned] }
@@ -9,4 +9,4 @@ concurrency:
   cancel-in-progress: false
 jobs:
   issue:
-    uses: BOAZ-website/engineering-playbook/.github/workflows/repo-rule-keeper-issue.yml@v2
+    uses: BOAZ-website/.github/.github/workflows/repo-rule-keeper-issue.yml@v1
