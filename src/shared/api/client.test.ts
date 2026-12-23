@@ -1,4 +1,7 @@
+import { QueryClient } from '@tanstack/react-query';
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+
+import { shouldRetry } from './query-config';
 
 type Client = typeof import('./client');
 type Adapter = (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
@@ -285,22 +288,56 @@ describe('401 토큰 갱신', () => {
     expect(callsTo(REFRESH_URL)).toHaveLength(0);
   });
 
-  // 운영(DEV=false)에서만 홈으로 보냄. location은 jsdom이 이동을 구현하지 않아 스텁으로 바꿈
-  it.each([
-    ['운영에서는 홈으로 이동한다', false, '/'],
-    ['개발에서는 이동하지 않는다', true, '/start'],
-  ])('refresh가 실패하면 토큰을 지우고 %s', async (_name, dev, href) => {
-    vi.stubEnv('DEV', dev);
+  // location은 jsdom이 이동을 구현하지 않아 스텁으로 바꿔 이동하지 않음을 확인함
+  it('refresh가 실패하면 토큰을 지우고 이동하지 않은 채 만료 이벤트를 1회 알린다', async () => {
+    vi.stubEnv('DEV', false);
     vi.stubGlobal('location', { href: '/start' });
+    const onExpired = vi.fn();
+    window.addEventListener('auth:expired', onExpired);
     localStorage.setItem('access_token', OLD);
     await setup(async (config) => {
       throw failure(config, 401);
     });
 
     await expect(client.get('/x')).rejects.toBeDefined();
+    window.removeEventListener('auth:expired', onExpired);
 
     expect(localStorage.getItem('access_token')).toBeNull();
-    expect(window.location.href).toBe(href);
+    expect(window.location.href).toBe('/start');
+    expect(onExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it('토큰이 없는 401은 갱신하지 않는다', async () => {
+    await setup(async (config) => {
+      throw failure(config, 401);
+    });
+
+    await expect(client.get('/x')).rejects.toMatchObject({ response: { status: 401 } });
+
+    expect(callsTo(REFRESH_URL)).toHaveLength(0);
+  });
+
+  it('공개 GET은 갱신에 실패해도 토큰 없이 재시도해 성공한다', async () => {
+    localStorage.setItem('access_token', OLD);
+    await setup(async (config) => {
+      if (isRefresh(config) || authOf(config)) {
+        throw failure(config, 401);
+      }
+      return ok(config, { data: 'public' });
+    });
+    const queryClient = new QueryClient();
+
+    await expect(
+      queryClient.fetchQuery({
+        queryKey: ['public'],
+        queryFn: () => client.get('/public'),
+        retry: shouldRetry,
+        retryDelay: 0,
+      })
+    ).resolves.toBe('public');
+
+    expect(callsTo(REFRESH_URL)).toHaveLength(1);
+    expect(callsTo('/public')).toHaveLength(2);
   });
 
   it('재시도 요청이 또 401이면 다시 재시도하지 않는다', async () => {

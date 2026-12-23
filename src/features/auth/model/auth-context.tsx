@@ -1,7 +1,8 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
+import { AUTH_EXPIRED_EVENT } from '@/shared/api/client';
 import { clearAllLocalDrafts } from '@/shared/auth/local-draft-storage';
 import { tokenStorage } from '@/shared/auth/token-storage';
 
@@ -20,6 +21,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const queryClient = useQueryClient();
   const [isLoggedIn, setIsLoggedIn] = useState(() => !!tokenStorage.get());
   const [isLoginOpen, setIsLoginOpen] = useState(false);
+
+  // 세션 만료는 logout()과 달리 로컬 초안을 남겨 다시 로그인하면 이어 쓰게 함
+  useEffect(() => {
+    const handleExpired = () => setIsLoggedIn(false);
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+  }, []);
 
   const login = (token: string) => {
     tokenStorage.set(token);
