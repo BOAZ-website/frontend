@@ -5,10 +5,6 @@ const toBase64Url = (json: string) =>
 const tokenOf = (payload: string) => `h.${payload}.s`;
 const tokenWithSub = (sub: unknown) => tokenOf(toBase64Url(JSON.stringify({ sub })));
 
-beforeEach(() => {
-  localStorage.clear();
-});
-
 describe('getUserIdOf', () => {
   it('문자열 sub를 그대로 돌려준다', () => {
     expect(tokenStorage.getUserIdOf(tokenWithSub('42'))).toBe('42');

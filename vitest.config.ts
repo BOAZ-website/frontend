@@ -14,6 +14,8 @@ export default mergeConfig(
       setupFiles: ['src/test/setup.ts'],
       include: ['src/**/*.test.{ts,tsx}'],
       restoreMocks: true,
+      unstubGlobals: true,
+      unstubEnvs: true,
       coverage: {
         provider: 'v8',
         reporter: ['text', 'lcov'],

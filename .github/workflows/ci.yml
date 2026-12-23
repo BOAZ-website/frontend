@@ -3,12 +3,22 @@ name: CI
 on:
   pull_request:
     branches: [dev, main]
+  # 기준 브랜치 커버리지를 Codecov에 올려 PR과 비교하도록 함
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
 
 jobs:
   ci:
     name: Lint & Type Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Codecov OIDC 업로드(시크릿 없음)
+      pull-requests: write # PR 커버리지 댓글
 
     steps:
       - name: Checkout
@@ -40,8 +50,26 @@ jobs:
       - name: Test
         run: pnpm run test:coverage
 
+      # 커버리지는 PR에 정보로만 표시하고 머지를 막지 않음. 업로드 실패도 CI를 실패시키지 않음
+      # Dependabot PR은 OIDC 토큰을 받을 수 없어 건너뜀
+      - name: Upload coverage
+        if: github.actor != 'dependabot[bot]'
+        uses: codecov/codecov-action@v7.1.1
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
+
       - name: Build
         run: pnpm run build
 
       - name: Check build output files
         run: scripts/check-dist-files.sh dist
+
+      # PR에 현재 커버리지 수치를 댓글로 남김(조직 공통 액션). 정보 표시라 실패해도 CI를 실패시키지 않음
+      # Codecov 처리를 기다리므로 잡의 마지막 단계에 둠
+      - name: PR 커버리지 댓글
+        uses: BOAZ-website/.github/.github/actions/coverage-comment@v1
+        with:
+          file: coverage/lcov.info
+          app-private-key: ${{ secrets.COVERAGE_BOT_PRIVATE_KEY }} # coverage-reportbot 앱으로 댓글을 남김
