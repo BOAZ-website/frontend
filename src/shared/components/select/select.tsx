@@ -45,6 +45,10 @@ interface SelectProps<T extends SelectValue> {
   triggerLabel?: string;
   hideTriggerLabelOnMobile?: boolean;
   placement?: 'filter' | 'below';
+  /** field: 입력 폼에서 쓰는 밑줄형. 값이 없으면 label을 안내 문구로 보여 준다. */
+  variant?: 'filter' | 'field';
+  /** 오류 문구 요소의 id. 주면 오류 모양으로 바꾸고 화면 낭독기가 문구를 함께 읽게 한다. */
+  errorId?: string;
 }
 
 const Select = <T extends SelectValue>({
@@ -55,6 +59,8 @@ const Select = <T extends SelectValue>({
   triggerLabel,
   hideTriggerLabelOnMobile = false,
   placement = 'filter',
+  variant = 'filter',
+  errorId,
 }: SelectProps<T>) => {
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -71,7 +77,10 @@ const Select = <T extends SelectValue>({
   const accessibleLabel =
     triggerLabel && triggerLabel !== label
       ? triggerLabel
-      : `${label} ${selected?.label ?? displayedLabel}`;
+      : selected
+        ? `${label} ${selected.label}`
+        : label;
+  const isField = variant === 'field';
 
   if (isOpen && options.length === 0) {
     setIsOpen(false);
@@ -156,14 +165,16 @@ const Select = <T extends SelectValue>({
     <>
       {isOpen && (
         <div
-          className={styles.backdrop}
-          // 터치에서는 pointerdown에서 닫으면 이어지는 click이 아래 요소로 간다. 닫기는 click에서 한다.
-          onPointerDown={(event) => event.preventDefault()}
+          className={isField ? styles.fieldBackdrop : styles.backdrop}
+          // 누를 때 포커스가 빠지면 목록이 먼저 닫혀 이어지는 click이 아래 요소로 간다. 닫기는 click에서 한다.
+          // pointerdown을 막으면 모바일 WebKit에서 click이 오지 않으므로 mousedown을 막는다.
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => close(true)}
         />
       )}
       <div
-        className={styles.container}
+        className={isField ? styles.fieldContainer : styles.container}
+        data-open={isOpen}
         ref={containerRef}
         onKeyDown={handleKeyDown}
         onBlur={(event) => {
@@ -176,7 +187,10 @@ const Select = <T extends SelectValue>({
           ref={triggerRef}
           id={`${id}-trigger`}
           type="button"
-          className={styles.trigger}
+          className={isField ? styles.fieldTrigger : styles.trigger}
+          data-empty={!selected}
+          data-error={!!errorId}
+          aria-describedby={errorId}
           aria-label={accessibleLabel}
           aria-expanded={isOpen}
           aria-haspopup="listbox"
@@ -195,7 +209,7 @@ const Select = <T extends SelectValue>({
           <span className={hideTriggerLabelOnMobile ? styles.mobileHiddenLabel : undefined}>
             {displayedLabel}
           </span>
-          <ChevronDownIcon className={styles.chevronIcon} aria-hidden="true" />
+          {!isField && <ChevronDownIcon className={styles.chevronIcon} aria-hidden="true" />}
         </button>
         {isOpen && (
           <div
@@ -203,7 +217,7 @@ const Select = <T extends SelectValue>({
             id={`${id}-list`}
             role="listbox"
             aria-label={label}
-            className={styles.overlay[placement]}
+            className={isField ? styles.fieldOverlay : styles.overlay[placement]}
           >
             {options.map((option, index) => (
               <div
@@ -215,7 +229,7 @@ const Select = <T extends SelectValue>({
                 aria-selected={index === selectedIndex}
                 tabIndex={index === currentIndex ? 0 : -1}
                 data-active={index === currentIndex}
-                className={styles.option}
+                className={isField ? styles.fieldOption : styles.option}
                 onPointerMove={(event) => {
                   if (event.pointerType !== 'touch') {
                     interactionRef.current = 'pointer';
