@@ -24,10 +24,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   // 세션 만료는 logout()과 달리 로컬 초안을 남겨 다시 로그인하면 이어 쓰게 함
   useEffect(() => {
-    const handleExpired = () => setIsLoggedIn(false);
+    const handleExpired = () => {
+      setIsLoggedIn(false);
+      // 키에 계정이 없어 남겨 두면 다음 로그인 사용자에게 이전 이름이 보일 수 있음
+      queryClient.removeQueries({ queryKey: ['user', 'me'] });
+    };
     window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
-  }, []);
+  }, [queryClient]);
 
   const login = (token: string) => {
     tokenStorage.set(token);
