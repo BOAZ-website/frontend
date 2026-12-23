@@ -70,4 +70,4 @@
 
 이 저장소에만 있는 규칙이다. 공통 규칙은 위 "작업별로 먼저 읽을 playbook 문서"를 따른다.
 - 커밋: `type: 설명 (#이슈번호)`(이슈 번호 필수, 2026-12-13부터. type은 결정 0022의 11종 feat fix docs style refactor test chore ci build perf revert, 소문자만), lefthook 훅 있음(`pre-commit`: lint·format·stylelint, `pre-push`: check-types, `commit-msg`: `commitlint.config.ts`로 커밋 메시지 검사)
-- PR 저장소별 확인: lint·stylelint·check-types·build 통과, UI 변경 시 스크린샷
+- PR 저장소별 확인: lint·stylelint·check-types·test(`pnpm test:coverage`)·build 통과, UI 변경 시 스크린샷
