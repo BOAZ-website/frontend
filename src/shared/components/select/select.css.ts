@@ -113,3 +113,71 @@ export const chevronIcon = style({
   selectors: { [`${trigger}[aria-expanded="true"] &`]: { transform: 'rotate(180deg)' } },
 });
 export const mobileHiddenLabel = style({ '@media': { [media.mobile]: { display: 'none' } } });
+
+// 입력 폼용(variant="field"). 열린 목록이 아래쪽 다른 칸에 가리지 않도록 열렸을 때만 위로 올린다.
+export const fieldContainer = style({
+  position: 'relative',
+  width: '100%',
+  selectors: { '&[data-open="true"]': { zIndex: 100 } },
+});
+
+export const fieldBackdrop = style({ position: 'fixed', inset: 0, zIndex: 99 });
+
+export const fieldTrigger = style({
+  width: '100%',
+  padding: '1.2rem 0',
+  backgroundColor: 'transparent',
+  borderBottom: `1px solid ${themeVars.color.grayscale[400]}`,
+  color: themeVars.color.grayscale.white,
+  textAlign: 'left',
+  cursor: 'pointer',
+  ...typography.body4_rg_18,
+  selectors: {
+    '&[data-empty="true"]': { color: themeVars.color.grayscale[400] },
+    '&[data-error="true"]': { borderBottomColor: themeVars.color.error.red_100 },
+  },
+});
+
+export const fieldOverlay = style({
+  position: 'absolute',
+  top: 'calc(100% + 0.8rem)',
+  zIndex: 100,
+  display: 'flex',
+  flexDirection: 'column',
+  width: '100%',
+  maxHeight: '24.5rem',
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  borderRadius: '1.2rem',
+  backgroundColor: themeVars.color.grayscale[900],
+  boxShadow: '1rem 1rem 2rem 0 rgba(0, 0, 0, 0.25)',
+  '::-webkit-scrollbar': { width: '0.6rem' },
+  '::-webkit-scrollbar-thumb': {
+    backgroundColor: themeVars.color.grayscale[400],
+    borderRadius: '1rem',
+  },
+});
+
+export const fieldOption = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flexShrink: 0,
+  padding: '1.5rem 1rem',
+  color: themeVars.color.grayscale.white,
+  cursor: 'pointer',
+  outline: 'none',
+  ...typography.body5_rg_16,
+  selectors: {
+    '&[aria-selected="true"]': { color: themeVars.color.primary[100] },
+    '&[data-active="true"]': {
+      backgroundColor: themeVars.color.grayscale[600],
+      color: themeVars.color.grayscale.white,
+    },
+  },
+  '@media': {
+    '(forced-colors: active)': {
+      ':focus-visible': { outline: '2px solid Highlight', outlineOffset: '-2px' },
+    },
+  },
+});
