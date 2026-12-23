@@ -296,7 +296,7 @@ const ApplyPage = () => {
         return {
           birth_date: hasValidBirthDate(form) ? payload.birth_date : undefined,
           graduation_date: hasValidGraduationDate(form) ? payload.graduation_date : undefined,
-          last_semester: payload.last_semester > 0 ? payload.last_semester : undefined,
+          last_semester: payload.last_semester,
         };
       } catch {
         return {};
@@ -392,7 +392,7 @@ const ApplyPage = () => {
       return;
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
-    // (학년·학기가 비면 last_semester가 음수로 계산됨)
+    // (학년·학기가 비면 last_semester가 빠진 채 전송됨)
     const invalidFields = getInvalidApplyFields(form);
     if (invalidFields.length > 0) {
       alert(

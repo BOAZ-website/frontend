@@ -48,9 +48,12 @@ const INITIAL_FORM: PersonalInfoForm = {
   gradSchoolPlan: null,
 };
 
-const computeLastSemester = (grade: string, semester: string): number => {
+const computeLastSemester = (grade: string, semester: string): number | undefined => {
   const gradeIndex = ACADEMIC_GRADES.indexOf(grade);
   const semesterIndex = SEMESTERS.indexOf(semester);
+  if (gradeIndex < 0 || semesterIndex < 0) {
+    return undefined;
+  }
   return gradeIndex * 2 + semesterIndex + 1;
 };
 
@@ -90,7 +93,11 @@ export const hasValidDates = (f: PersonalInfoForm): boolean =>
 export const getInvalidApplyFields = (f: PersonalInfoForm): { id: string; label: string }[] => {
   const fields = [
     { id: 'birth', label: '생년월일', valid: hasValidBirthDate(f) },
-    { id: 'semester', label: '마지막 재학 학기', valid: !!f.academicGrade && !!f.semester },
+    {
+      id: 'semester',
+      label: '마지막 재학 학기',
+      valid: computeLastSemester(f.academicGrade, f.semester) !== undefined,
+    },
     { id: 'graduation', label: '졸업 예정시점', valid: hasValidGraduationDate(f) },
   ];
   return fields.filter((field) => !field.valid).map(({ id, label }) => ({ id, label }));
