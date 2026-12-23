@@ -357,6 +357,20 @@ const ApplyPage = () => {
   const isSubmittingRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // 렌더 중에 알리면 다시 그릴 때마다 반복되므로 effect에서 한 번만 알림. 제출 중의 403은 제출 완료 안내가 맡음
+  const submittedAlertedRef = useRef(false);
+  useEffect(() => {
+    if (
+      draftQueryState.state === 'submitted' &&
+      status?.is_active !== false &&
+      !isSubmittingRef.current &&
+      !submittedAlertedRef.current
+    ) {
+      submittedAlertedRef.current = true;
+      alert('이미 제출된 지원서가 있습니다.');
+    }
+  }, [draftQueryState.state, status?.is_active]);
+
   const handleNext = () => setCurrentStep((prev) => Math.min(prev + 1, LAST_STEP));
   const handlePrev = () => {
     // 제출 중 이전 단계로 가면 제출한 답변과 화면이 어긋남
@@ -465,7 +479,6 @@ const ApplyPage = () => {
   // 403 - 이미 제출된 경우
   // TODO: 제출 완료 전용 컴포넌트로 교체
   if (draftQueryState.state === 'submitted') {
-    alert('이미 제출된 지원서가 있습니다.');
     return <Navigate to={ROUTE_PATH.HOME} replace />;
   }
 
