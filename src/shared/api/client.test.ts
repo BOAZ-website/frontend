@@ -307,14 +307,18 @@ describe('401 토큰 갱신', () => {
     expect(onExpired).toHaveBeenCalledTimes(1);
   });
 
-  it('토큰이 없는 401은 갱신하지 않는다', async () => {
+  it('토큰이 없는 401은 갱신하지 않고 만료 이벤트만 알린다', async () => {
+    const onExpired = vi.fn();
+    window.addEventListener('auth:expired', onExpired);
     await setup(async (config) => {
       throw failure(config, 401);
     });
 
     await expect(client.get('/x')).rejects.toMatchObject({ response: { status: 401 } });
+    window.removeEventListener('auth:expired', onExpired);
 
     expect(callsTo(REFRESH_URL)).toHaveLength(0);
+    expect(onExpired).toHaveBeenCalledTimes(1);
   });
 
   it('공개 GET은 갱신에 실패해도 토큰 없이 재시도해 성공한다', async () => {

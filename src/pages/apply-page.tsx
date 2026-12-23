@@ -394,15 +394,19 @@ const ApplyPage = () => {
   };
 
   // 다른 탭에서 계정이 바뀌었다면 이 화면의 답변이 다른 사람 계정으로 제출될 수 있어 막음
-  const OWNER_CHANGED_MESSAGE =
-    '다른 계정으로 로그인되어 있어 제출하지 않았습니다. 지원서 화면을 다시 열어 주세요.';
+  const alertOwnerChanged = () =>
+    alert(
+      tokenStorage.get()
+        ? '다른 계정으로 로그인되어 있어 제출하지 않았습니다. 지원서 화면을 다시 열어 주세요.'
+        : '로그인이 만료되었거나 로그아웃되어 제출하지 않았습니다. 다시 로그인해 주세요.'
+    );
 
   const handleSubmit = async () => {
     if (isSubmittingRef.current || submitMutation.isPending) {
       return;
     }
     if (tokenStorage.getUserId() !== ownerId) {
-      alert(OWNER_CHANGED_MESSAGE);
+      alertOwnerChanged();
       return;
     }
     // 1단계를 통과한 뒤 늦게 도착한 초안이 드롭다운 칸을 비우거나 잘못된 월로 덮을 수 있어 제출 직전에 다시 확인함
@@ -444,7 +448,7 @@ const ApplyPage = () => {
       // 확인창과 임시저장 대기 사이에 계정이 바뀔 수 있어 전송 직전에 한 번 더 확인함
       if (tokenStorage.getUserId() !== ownerId) {
         release();
-        alert(OWNER_CHANGED_MESSAGE);
+        alertOwnerChanged();
         return;
       }
       submitMutation.mutate(payload, {
@@ -452,7 +456,7 @@ const ApplyPage = () => {
           release();
           // 입력은 그대로 두고 계정이 바뀌었음을 알림
           if (error instanceof AccountChangedError) {
-            alert(OWNER_CHANGED_MESSAGE);
+            alertOwnerChanged();
           }
         },
       });

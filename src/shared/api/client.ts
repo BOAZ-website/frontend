@@ -113,8 +113,9 @@ instance.interceptors.response.use(
         return Promise.reject(new AccountChangedError());
       }
 
-      // 비로그인 요청의 401은 갱신할 세션이 없음
+      // 토큰이 없으면 갱신할 세션이 없음. 다른 탭에서 로그아웃했을 수 있어 로그인 표시만 맞춤
       if (!tokenStorage.get()) {
+        window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
         return Promise.reject(error);
       }
 
@@ -156,7 +157,7 @@ instance.interceptors.response.use(
         if (tokenStorage.get() === startToken) {
           tokenStorage.remove();
 
-          // 페이지를 다시 읽지 않아 화면의 입력이 남고, 이동은 ProtectedRoute가 맡음
+          // 페이지를 다시 읽지 않아 공개 화면은 그대로 남음. /apply는 ProtectedRoute가 홈으로 보냄
           window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
         }
 

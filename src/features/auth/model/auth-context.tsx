@@ -22,7 +22,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [isLoggedIn, setIsLoggedIn] = useState(() => !!tokenStorage.get());
   const [isLoginOpen, setIsLoginOpen] = useState(false);
 
-  // 세션 만료는 logout()과 달리 로컬 초안을 남겨 다시 로그인하면 이어 쓰게 함
+  // 세션 만료는 logout()과 달리 로컬 초안을 지우지 않음(서버 초안이 없으면 다시 로그인할 때 복원됨)
   useEffect(() => {
     const handleExpired = () => {
       setIsLoggedIn(false);
