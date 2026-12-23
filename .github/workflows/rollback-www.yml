@@ -49,7 +49,7 @@ jobs:
           BUCKET: ${{ secrets.S3_BUCKET_WWW }}
         run: scripts/www-lock.sh acquire
 
-      # 아무것도 지우지 않는다. 순서: 기록 → pending → 해시 파일 확인 → 해시 없는 파일 → index.html → 무효화 → live → pending 삭제.
+      # 아무것도 지우지 않는다. 순서: 해시 파일 확인 → 기록 → pending → 해시 없는 파일 → index.html → 무효화 → live → pending 삭제.
       # 기록(_deploys/rollbacks/<run id>.txt)에 from/to/pending을 남기므로, 도중에 멈춘 실행은 "Re-run"으로 같은 대상으로 이어서 끝낼 수 있다.
       # 사본에서 index.html, manifest.txt, prev.txt(기록용)는 루트로 복사하지 않는다.
       # s3 sync는 크기와 시각만 비교해 같은 크기의 파일을 건너뛸 수 있으므로 cp로 덮어쓴다.
@@ -116,20 +116,20 @@ jobs:
           aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$to/" --output json \
             | jq -r --arg p "_deploys/$to/" '.Contents[]?.Key | ltrimstr($p) | if test("[\n\r]") then error("줄바꿈이 든 키는 되돌릴 수 없습니다: \(@json)") else . end' \
             | scripts/check-dist-files.sh --keys
-          if [ -n "${NEW_REC:-}" ]; then
-            printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
-          fi
-          echo "현재: ${from:-없음} → 되돌릴 배포: $to"
-
+          # 그 배포가 쓰는 해시 파일이 모두 남아 있는지 확인한다 (하나라도 없으면 아무것도 쓰기 전에 멈춘다)
           aws s3 cp "s3://$BUCKET/_deploys/$to/manifest.txt" manifest.txt
-          printf '%s\n' "$to" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
-
-          # 그 배포가 쓰는 해시 파일이 모두 남아 있는지 확인한다 (하나라도 없으면 멈춘다. pending이 남아 중단을 알린다)
           missing=0
           while read -r key; do
             aws s3api head-object --bucket "$BUCKET" --key "$key" > /dev/null || { echo "없음: $key"; missing=1; }
           done < manifest.txt
           [ "$missing" -eq 0 ] || { echo "::error::해시 파일이 지워져 되돌릴 수 없습니다"; exit 1; }
+
+          if [ -n "${NEW_REC:-}" ]; then
+            printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
+          fi
+          echo "현재: ${from:-없음} → 되돌릴 배포: $to"
+
+          printf '%s\n' "$to" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
 
           aws s3 cp "s3://$BUCKET/_deploys/$to/" "s3://$BUCKET/" --recursive \
             --exclude "index.html" --exclude "manifest.txt" --exclude "prev.txt"
