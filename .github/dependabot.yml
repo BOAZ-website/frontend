@@ -20,6 +20,11 @@ updates:
     commit-message:
       prefix: '[Deps] '
     labels: ['📦 DEPENDENCIES']
+    # 실행 환경과 묶인 패키지의 major는 받지 않음(engineering-playbook conventions/repos.md "major 업데이트 처리" E 분류)
+    ignore:
+      # @types/node는 실제로 쓰는 Node.js(.nvmrc 24)와 major를 맞춤. Node.js를 올리는 PR에서 함께 올리고 이 줄을 지움(#330)
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       # vitest와 @vitest/coverage-v8은 같은 버전이어야 해서 package.json에서 정확히 고정하고, major를 포함해 한 PR로 함께 올림
       vitest:

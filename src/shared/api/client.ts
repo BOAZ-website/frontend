@@ -24,6 +24,9 @@ export class AccountChangedError extends Error {
   }
 }
 
+// 토큰 갱신에 실패해 세션이 끝났음을 알리는 window 이벤트
+export const AUTH_EXPIRED_EVENT = 'auth:expired';
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 export const instance = axios.create({
@@ -101,13 +104,19 @@ instance.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
 
-      // 소유자가 있는 요청만 비교함. 이 검사는 토큰을 지우고 이동하는 refresh 실패 처리 밖에 둠
+      // 소유자가 있는 요청만 비교함. 이 검사는 토큰을 지우는 refresh 실패 처리 밖에 둠
       const ownerId: string | null = originalRequest._ownerId ?? null;
       const isOwnerChanged = () => ownerId !== null && tokenStorage.getUserId() !== ownerId;
 
       // 다른 계정이 된 뒤에는 새 토큰을 받아도 원래 요청을 보낼 수 없으므로 갱신하지 않음
       if (isOwnerChanged()) {
         return Promise.reject(new AccountChangedError());
+      }
+
+      // 토큰이 없으면 갱신할 세션이 없음. 다른 탭에서 로그아웃했을 수 있어 로그인 표시만 맞춤
+      if (!tokenStorage.get()) {
+        window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+        return Promise.reject(error);
       }
 
       if (isRefreshing) {
@@ -144,13 +153,12 @@ instance.interceptors.response.use(
         flushQueue(newToken);
       } catch (refreshError) {
         flushQueue(null, refreshError);
-        // 다른 세션으로 바뀐 뒤의 실패라면 그 세션의 토큰을 지우거나 이동시키지 않음
+        // 다른 세션으로 바뀐 뒤의 실패라면 그 세션의 토큰을 지우거나 만료를 알리지 않음
         if (tokenStorage.get() === startToken) {
           tokenStorage.remove();
 
-          if (!import.meta.env.DEV) {
-            window.location.href = '/';
-          }
+          // 페이지를 다시 읽지 않아 공개 화면은 그대로 남음. /apply는 ProtectedRoute가 홈으로 보냄
+          window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
         }
 
         return Promise.reject(refreshError);

@@ -191,6 +191,8 @@ export const usePutDraft = ({
           })
       );
       inflightRef.current = request;
+      // 결과를 알기 전에는 서버에 어느 내용이 남을지 몰라 이전 저장 기록을 비움(A로 되돌리고 이탈할 때 건너뛰지 않게)
+      lastSavedRef.current = null;
     },
     [putDraft, ownerId]
   );

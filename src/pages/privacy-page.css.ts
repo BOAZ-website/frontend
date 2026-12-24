@@ -1,5 +1,7 @@
 import { globalStyle, style } from '@vanilla-extract/css';
 
+import { media } from '@/shared/styles/breakpoints';
+
 import { themeVars } from '@/shared/styles/theme.css';
 import { typography } from '@/shared/styles/typography.css';
 
@@ -118,6 +120,25 @@ globalStyle(`${table} td`, {
   padding: '1rem 1.6rem',
   border: `1px solid ${themeVars.color.grayscale[600]}`,
   lineHeight: '1.6',
+});
+
+// 모바일에서는 4열 표가 화면 폭 안에 들어오도록 여백과 글자를 줄인다.
+globalStyle(`${table} th, ${table} td`, {
+  '@media': {
+    [media.mobile]: {
+      padding: '0.8rem 0.6rem',
+      fontSize: themeVars.fontSize[12],
+    },
+  },
+});
+
+// 긴 주소 링크는 열 너비를 밀어내지 않도록 아무 곳에서나 줄을 바꾼다.
+globalStyle(`${table} td a`, {
+  '@media': {
+    [media.mobile]: {
+      overflowWrap: 'anywhere',
+    },
+  },
 });
 
 export const divider = style({

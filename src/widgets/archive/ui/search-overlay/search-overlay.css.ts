@@ -10,6 +10,7 @@ export const container = style({
   alignItems: 'center',
   gap: '0.8rem',
   flex: 1,
+  minWidth: 0,
   padding: '2.5rem 1.2rem',
   '@media': {
     [media.mobile]: {
@@ -20,6 +21,7 @@ export const container = style({
 
 export const input = style({
   flex: 1,
+  minWidth: 0,
   color: themeVars.color.grayscale.white,
   ...typography.body1_rg_24,
 

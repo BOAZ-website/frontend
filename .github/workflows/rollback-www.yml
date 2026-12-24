@@ -33,12 +33,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ap-northeast-2
@@ -49,7 +49,7 @@ jobs:
           BUCKET: ${{ secrets.S3_BUCKET_WWW }}
         run: scripts/www-lock.sh acquire
 
-      # 아무것도 지우지 않는다. 순서: 기록 → pending → 해시 파일 확인 → 해시 없는 파일 → index.html → 무효화 → live → pending 삭제.
+      # 아무것도 지우지 않는다. 순서: 기록 → 해시 파일 확인 → pending → 해시 없는 파일 → index.html → 무효화 → live → pending 삭제.
       # 기록(_deploys/rollbacks/<run id>.txt)에 from/to/pending을 남기므로, 도중에 멈춘 실행은 "Re-run"으로 같은 대상으로 이어서 끝낼 수 있다.
       # 사본에서 index.html, manifest.txt, prev.txt(기록용)는 루트로 복사하지 않는다.
       # s3 sync는 크기와 시각만 비교해 같은 크기의 파일을 건너뛸 수 있으므로 cp로 덮어쓴다.
@@ -103,7 +103,7 @@ jobs:
               # shortcut: 이 워크플로 도입 전 운영본은 기록이 없어, 도입 후 첫 배포는 여기로 되돌릴 수 없다. 이전 커밋을 다시 배포한다
               [ -n "$to" ] || { echo "::error::$LIVE 의 직전 배포 기록이 없습니다. 되돌릴 배포 ID를 직접 입력하세요. 새 배포 방식의 첫 배포라면 이전 커밋을 다시 배포해야 합니다"; exit 1; }
             fi
-            NEW_REC=1   # 첫 실행. 기록은 아래 검사를 모두 통과한 뒤에 남긴다
+            NEW_REC=1   # 첫 실행. 기록은 아래 형식 검사를 통과한 뒤에 남긴다
           fi
           echo "$to" | grep -Eq "$ID_PATTERN" || { echo "::error::배포 ID 형식이 아닙니다: $to"; exit 1; }
           # 첫 실행과 재실행 모두 같은 검사를 거친 뒤에만 아무것이든 쓴다(pending, 기록)
@@ -116,20 +116,21 @@ jobs:
           aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "_deploys/$to/" --output json \
             | jq -r --arg p "_deploys/$to/" '.Contents[]?.Key | ltrimstr($p) | if test("[\n\r]") then error("줄바꿈이 든 키는 되돌릴 수 없습니다: \(@json)") else . end' \
             | scripts/check-dist-files.sh --keys
+          # 대상은 해시 파일 확인 전에 기록한다. 확인에서 멈춘 뒤 live가 바뀌어도 Re-run이 다른 배포를 고르지 않게 한다
           if [ -n "${NEW_REC:-}" ]; then
             printf 'from=%s\nto=%s\npending=%s\n' "$from" "$to" "$PENDING" | aws s3 cp - "s3://$BUCKET/_deploys/$REC"
           fi
           echo "현재: ${from:-없음} → 되돌릴 배포: $to"
 
+          # 그 배포가 쓰는 해시 파일이 모두 남아 있는지 확인한다 (하나라도 없으면 pending을 쓰기 전에 멈춘다)
           aws s3 cp "s3://$BUCKET/_deploys/$to/manifest.txt" manifest.txt
-          printf '%s\n' "$to" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
-
-          # 그 배포가 쓰는 해시 파일이 모두 남아 있는지 확인한다 (하나라도 없으면 멈춘다. pending이 남아 중단을 알린다)
           missing=0
           while read -r key; do
             aws s3api head-object --bucket "$BUCKET" --key "$key" > /dev/null || { echo "없음: $key"; missing=1; }
           done < manifest.txt
           [ "$missing" -eq 0 ] || { echo "::error::해시 파일이 지워져 되돌릴 수 없습니다"; exit 1; }
+
+          printf '%s\n' "$to" | aws s3 cp - "s3://$BUCKET/_deploys/pending.txt"
 
           aws s3 cp "s3://$BUCKET/_deploys/$to/" "s3://$BUCKET/" --recursive \
             --exclude "index.html" --exclude "manifest.txt" --exclude "prev.txt"
