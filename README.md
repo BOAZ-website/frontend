@@ -82,3 +82,9 @@ src/
 | <img src="https://github.com/yooncandooit.png" width="50" height="50" /> | yooncandooit | [@yooncandooit](https://github.com/yooncandooit) | Lead |
 | <img src="https://github.com/onlyone130.png" width="50" height="50" /> | onlyone130 | [@onlyone130](https://github.com/onlyone130) | Member |
 | <img src="https://github.com/ity0526.png" width="50" height="50" /> | ity0526 | [@ity0526](https://github.com/ity0526) | Member |
+
+## License 📄
+
+Copyright 2026 BOAZ contributors
+
+이 저장소의 코드는 [Apache-2.0](./LICENSE)으로 배포합니다. BOAZ 이름·로고·캐릭터·사진과 제3자 로고는 이 라이선스에 포함되지 않으며, 대상 경로는 [TRADEMARKS.md](./TRADEMARKS.md)에 있습니다.
