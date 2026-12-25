@@ -23,6 +23,7 @@ BOAZ 공식 홈페이지(`www`)의 프론트엔드입니다(React 19, TypeScript
   pnpm check-types
   pnpm test
   pnpm build
+  scripts/check-dist-files.sh dist
   ```
 
 - UI를 바꿨다면 스크린샷(동적 변화는 GIF)을 PR 본문의 "참고"에 첨부합니다.
