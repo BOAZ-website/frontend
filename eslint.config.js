@@ -50,12 +50,17 @@ export default tseslint.config(
       // recommended에 없는 React Compiler 검사: 훅을 값으로 전달, const 재할당 등
       'react-hooks/hooks': 'error',
       'react-hooks/syntax': 'error',
-      // hooks 규칙을 eslint-disable로 끄면 컴파일러가 해당 컴포넌트를 건너뛰므로 주석을 보고한다
+      // hooks 규칙을 eslint-disable로 끄면 컴파일러가 해당 컴포넌트를 건너뛰므로 그 지시문만 보고한다
       'no-warning-comments': [
         'error',
         {
-          terms: ['react-hooks/rules-of-hooks', 'react-hooks/exhaustive-deps'],
-          location: 'anywhere',
+          terms: [
+            'eslint-disable react-hooks/rules-of-hooks',
+            'eslint-disable react-hooks/exhaustive-deps',
+            'eslint-disable-next-line react-hooks/rules-of-hooks',
+            'eslint-disable-next-line react-hooks/exhaustive-deps',
+          ],
+          location: 'start',
         },
       ],
 
