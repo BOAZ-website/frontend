@@ -79,6 +79,20 @@ jobs:
         # 업로드 시작 마감(job 시작 뒤 38분)이 지나면 잠금을 새로 잡지 않는다(늦은 실행이 잠금을 쥔 채 끝나 되돌리기를 막지 않게)
         run: LOCK_DEADLINE=$((JOB_START + 38 * 60)) scripts/www-lock.sh acquire
 
+      # 예전 실행을 Re-run하면 처음 커밋을 배포해 그 뒤의 hotfix가 운영에서 사라지므로, 운영을 바꾸기 전에 멈춘다 (#370).
+      # 잠금을 기다리는 동안 main이 바뀔 수 있어 잠금을 잡은 뒤에 본다. 멈추면 잠금은 Release 단계가 푼다
+      - name: Check commit is latest main
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" \
+            || { echo "::error::main 최신 커밋을 확인하지 못해 배포를 멈춥니다. 잠시 뒤 다시 실행하세요."; exit 1; }
+          if [ "$latest" != "$GITHUB_SHA" ]; then
+            echo "::error::실행 커밋($GITHUB_SHA)이 main 최신 커밋($latest)이 아니어서 배포를 멈춥니다. 이 실행은 Re-run하지 말고 최신 main 커밋의 실행으로 배포하세요(.github/www-deploy-runbook.md)."
+            exit 1
+          fi
+
       # 상태 기록: _deploys/live.txt = 실제로 전부 전환이 끝난 배포, _deploys/pending.txt = 전환 중인 배포 (끝나면 지움).
       # 올리는 순서: 덮어쓰기 검사 → 해시 파일 → 배포본 기록 → pending → public-sums → 해시 없는 공개 파일 → index.html → 무효화 → live → pending 삭제.
       # live.txt는 index.html까지 바뀐 뒤에만 쓰므로, 도중에 멈춰도 live는 대체로 실제 서비스 버전이고 pending이 남아 중단을 알려 준다.
