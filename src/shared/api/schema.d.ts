@@ -1147,10 +1147,7 @@ export interface components {
        * @enum {string}
        */
       military_status?:
-        | 'COMPLETED_OR_EXEMPT'
-        | 'NOT_COMPLETED'
-        | 'COMPLETED_OR_EXEMPT'
-        | 'NOT_COMPLETED';
+        'COMPLETED_OR_EXEMPT' | 'NOT_COMPLETED' | 'COMPLETED_OR_EXEMPT' | 'NOT_COMPLETED';
       /**
        * @description 생년월일 (YYYY-MM-DD)
        * @example 2000-01-01
@@ -1336,10 +1333,7 @@ export interface components {
        * @enum {string}
        */
       military_status:
-        | 'COMPLETED_OR_EXEMPT'
-        | 'NOT_COMPLETED'
-        | 'COMPLETED_OR_EXEMPT'
-        | 'NOT_COMPLETED';
+        'COMPLETED_OR_EXEMPT' | 'NOT_COMPLETED' | 'COMPLETED_OR_EXEMPT' | 'NOT_COMPLETED';
       /**
        * @description 생년월일
        * @example 2000-01-01
