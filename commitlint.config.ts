@@ -78,4 +78,22 @@ if (!issueRegex.test(message) || !message.replace(issueRegex, '').trim()) {
   process.exit(1);
 }
 
+// AI 공동 작성자·생성 도구 표기 거부(engineering-playbook conventions/ai-usage.md). 사람 Co-Authored-By는 허용
+// 주석과 commit -v가 붙이는 diff는 검사하지 않음
+const body = (commitMessage.split(/^# -* >8 -*$/m)[0] ?? '').replace(/^#.*$/gm, '');
+const aiTools =
+  'claude|anthropic|openai|codex|chatgpt|copilot|cursor|gemini|antigravity|windsurf|kiro|aider|codeium|tabnine|devin';
+const aiMarks = [
+  new RegExp(`^\\s*Co-Authored-By:.*(${aiTools}|\\[bot\\])`, 'im'),
+  new RegExp(`(generated|created|written|assisted)\\s+(with|by)\\s.*(${aiTools})`, 'i'),
+  /claude\.com\/claude-code|claude\.ai\/code|🤖/i,
+];
+if (aiMarks.some((pattern) => pattern.test(body))) {
+  console.error(`
+❌ 커밋 실패!
+❗ AI 공동 작성자(Co-Authored-By)나 생성 도구 표기(Generated with 등)가 있습니다. 그 표기를 지워 주세요.
+`);
+  process.exit(1);
+}
+
 console.log('커밋 성공!');

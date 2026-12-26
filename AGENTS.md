@@ -71,3 +71,12 @@
 이 저장소에만 있는 규칙이다. 공통 규칙은 위 "작업별로 먼저 읽을 playbook 문서"를 따른다.
 - 커밋: `type: 설명 (#이슈번호)`(이슈 번호 필수, 2026-12-13부터. type은 결정 0022의 11종 feat fix docs style refactor test chore ci build perf revert, 소문자만), lefthook 훅 있음(`pre-commit`: lint·format·stylelint, `pre-push`: check-types, `commit-msg`: `commitlint.config.ts`로 커밋 메시지 검사)
 - PR 저장소별 확인: lint·stylelint·check-types·test(`pnpm test:coverage`)·build 통과, UI 변경 시 스크린샷
+
+## 이 저장소
+
+BOAZ 공개 홈페이지(React 19, Vite, Vanilla Extract, TanStack Query). 설치와 실행은 `README.md` "Getting Started"를 본다.
+
+- PR 전 검사(CI와 같음): `pnpm lint && pnpm lint:css && pnpm check-types && pnpm test:coverage && pnpm build`
+- `src/shared/api/schema.d.ts`는 직접 고치지 않고 `pnpm generate:types`로 다시 만든다.
+- 커밋할 때 `pre-commit` 훅이 `pnpm format`을 실행하고 바뀐 파일을 함께 스테이징한다. 커밋한 뒤 의도하지 않은 변경이 섞였는지 확인한다.
+- `src/`의 의존 방향은 `app` → `pages` → `widgets` → `features` → `entities` → `shared`이다. 새 코드는 아래 층에서 위 층을 가져오지 않는다(`src/shared`에는 이를 어긴 기존 코드가 있다).
