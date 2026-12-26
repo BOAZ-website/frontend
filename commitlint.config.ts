@@ -7,6 +7,30 @@ if (!commitMsgFilePath) {
 
 const commitMessage = fs.readFileSync(commitMsgFilePath, 'utf8').trim();
 
+// AI 공동 작성자·생성 도구 표기 거부(engineering-playbook conventions/ai-usage.md). merge·revert 커밋도 검사하고, 사람 Co-Authored-By는 허용
+// 주석과 commit -v가 붙이는 diff는 검사하지 않음
+const body = (commitMessage.split(/^# -* >8 -*$/m)[0] ?? '').replace(/^#.*$/gm, '');
+const aiTools =
+  'anthropic|openai|codex|chatgpt|copilot|cursor|gemini|antigravity|windsurf|kiro|aider|codeium|tabnine';
+// claude·devin은 사람 이름이기도 해서 도구 이름 형식일 때만 거부
+const namedTools =
+  '(claude|devin)(\\s+(code|ai|opus|sonnet|haiku|fable|[0-9])[^<\\n]*)?[^\\S\\n]*(<|$)';
+const aiMarks = [
+  new RegExp(`^\\s*Co-Authored-By:(\\s*${namedTools}|.*(${aiTools}|\\[bot\\]))`, 'im'),
+  new RegExp(
+    `(generated|created|written|assisted)\\s+(with|by)\\s.*(${aiTools}|claude|devin)`,
+    'i'
+  ),
+  /claude\.com\/claude-code|claude\.ai\/code|🤖/i,
+];
+if (aiMarks.some((pattern) => pattern.test(body))) {
+  console.error(`
+❌ 커밋 실패!
+❗ AI 공동 작성자(Co-Authored-By)나 생성 도구 표기(Generated with 등)가 있습니다. 그 표기를 지워 주세요.
+`);
+  process.exit(1);
+}
+
 const mergePatterns = [
   /^Merge pull request #\d+/,
   /^Merge branch/,
@@ -74,24 +98,6 @@ if (!issueRegex.test(message) || !message.replace(issueRegex, '').trim()) {
 ❌ 커밋 실패!
 ❗ 형식은 "type: 설명 (#이슈번호)"입니다. 끝에 이슈 번호와 그 앞에 설명이 필요합니다.
 예) feat: 지원서 임시 저장 추가 (#12)
-`);
-  process.exit(1);
-}
-
-// AI 공동 작성자·생성 도구 표기 거부(engineering-playbook conventions/ai-usage.md). 사람 Co-Authored-By는 허용
-// 주석과 commit -v가 붙이는 diff는 검사하지 않음
-const body = (commitMessage.split(/^# -* >8 -*$/m)[0] ?? '').replace(/^#.*$/gm, '');
-const aiTools =
-  'claude|anthropic|openai|codex|chatgpt|copilot|cursor|gemini|antigravity|windsurf|kiro|aider|codeium|tabnine|devin';
-const aiMarks = [
-  new RegExp(`^\\s*Co-Authored-By:.*(${aiTools}|\\[bot\\])`, 'im'),
-  new RegExp(`(generated|created|written|assisted)\\s+(with|by)\\s.*(${aiTools})`, 'i'),
-  /claude\.com\/claude-code|claude\.ai\/code|🤖/i,
-];
-if (aiMarks.some((pattern) => pattern.test(body))) {
-  console.error(`
-❌ 커밋 실패!
-❗ AI 공동 작성자(Co-Authored-By)나 생성 도구 표기(Generated with 등)가 있습니다. 그 표기를 지워 주세요.
 `);
   process.exit(1);
 }
