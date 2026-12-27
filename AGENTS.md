@@ -77,6 +77,9 @@
 BOAZ 공개 홈페이지(React 19, Vite, Vanilla Extract, TanStack Query). 설치와 실행은 `README.md` "Getting Started"를 본다.
 
 - PR 전 검사(CI와 같음): `pnpm lint && pnpm lint:css && pnpm check-types && pnpm test:coverage && pnpm build && scripts/check-dist-files.sh dist`
+- API 연동, 로그인·인증, 권한을 다루기 전에 비공개 저장소 backend-docs의 해당 명세(`specs/`)를 읽는다. 같은 상위 폴더에 없으면 클론하고, 접근 권한이 없으면 PM에게 요청한다.
+  - 이미 구현된 API의 요청·응답은 Swagger가 기준이다. 명세와 다르면 임의로 맞추지 않고 백엔드 담당자에게 확인한다.
+  - 명세 내용은 요약해서도 이 저장소의 코드 주석, 문서, 이슈, PR에 옮기지 않는다. 입력을 학습에 쓰지 않도록 설정한 AI 도구로만 읽는다.
 - `src/shared/api/schema.d.ts`는 직접 고치지 않고 `pnpm generate:types`로 다시 만든다.
 - 커밋할 때 `pre-commit` 훅이 `pnpm format`을 실행하고 바뀐 파일을 함께 스테이징한다. 커밋한 뒤 의도하지 않은 변경이 섞였는지 확인한다.
 - `src/`의 의존 방향은 `app` → `pages` → `widgets` → `features` → `entities` → `shared`이다. 새 코드는 아래 층에서 위 층을 가져오지 않는다(`src/shared`에는 이를 어긴 기존 코드가 있다).
