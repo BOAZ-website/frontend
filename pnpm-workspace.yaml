@@ -1,2 +1,7 @@
 allowBuilds:
   esbuild: false
+
+# css-what 6.x 취약점 3건 해결용(#345). @vanilla-extract/css가 아직 6.x만 허용해 8.x로 바꿔 설치함
+# @vanilla-extract/css가 css-what 8 이상을 요구하면 적용되지 않으므로 그때 이 설정을 지움
+overrides:
+  css-what@^6: ^8.1.0
