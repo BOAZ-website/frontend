@@ -2,7 +2,7 @@
 
 `deploy-www.yml`, `rollback-www.yml`, `scripts/www-lock.sh`, `scripts/www-postcheck.sh`로 www를 배포하고 되돌리는 절차. 워크플로나 스크립트 동작을 바꾸는 PR은 이 문서도 함께 고친다. 동작이 이 문서와 다르면 워크플로 코드와 주석이 맞음
 
-- 적용 시점: 2026-12-24 릴리스(#333)로 이 방식(#212)이 운영에 반영됨. 첫 운영 배포가 끝났으므로 아래 "첫 운영 배포" 안내는 배포 기록(`_deploys/`)이 사라져 기준선부터 다시 배포할 때만 씀
+- 적용 시점: 2026-12-24 릴리스(#333)로 이 방식(#212)이 운영에 반영됨. 첫 운영 배포가 끝났으므로 아래 "첫 운영 배포" 안내는 배포 기록(`_deploys/`)이 사라져 기준선부터 다시 배포할 때만 씀. 이때는 재배포 직전에 지금 운영 파일을 새로 백업해 수동 복구에 쓰고, 되돌릴 변경은 #333이 아니라 이번 재배포로 새로 나가는 변경으로 정함
 - 사람이 판단할 기준(운영 배포 승인, 배포 금지 기간, 장애 판단)은 engineering-playbook이 기준임: [`process/release.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/release.md), [`process/incident.md`](https://github.com/BOAZ-website/engineering-playbook/blob/main/process/incident.md)
 - 근거: 2026-12-10 dev 버킷 리허설(#225), engineering-playbook 런북 검토(BOAZ-website/engineering-playbook#184)
 
