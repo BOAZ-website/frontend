@@ -7,6 +7,30 @@ if (!commitMsgFilePath) {
 
 const commitMessage = fs.readFileSync(commitMsgFilePath, 'utf8').trim();
 
+// AI 공동 작성자·생성 도구 표기 거부(engineering-playbook conventions/ai-usage.md). merge·revert 커밋도 검사함
+// 줄 맨 앞의 표기만 봄. 도구를 언급한 문장, 이름이 같은 사람, git commit -v가 붙이는 diff는 통과
+const aiTool =
+  '((github|google|openai)[ \\t]+)?(claude|anthropic|openai|codex|chatgpt|copilot|cursor|gemini|antigravity|windsurf|kiro|aider|codeium|tabnine|devin)';
+const aiName = `${aiTool}([ \\t-]+((code|ai|agent|assistant|cli|opus|sonnet|haiku|fable)([^a-z<\\n][^<\\n]*)?|[0-9(][^<\\n]*))?[ \\t\\r]*(<|$)`;
+const aiMarks = [
+  new RegExp(
+    `^Co-Authored-By:([ \\t]*${aiName}|.*(\\[bot\\]|<noreply@anthropic\\.com>|<cursoragent@cursor\\.com>))`,
+    'im'
+  ),
+  new RegExp(
+    `^(🤖[ \\t]*)?(generated|created|written|assisted)[ \\t]+(with|by)[ \\t]+\\[?${aiTool}([^a-z]|$)`,
+    'im'
+  ),
+  /^Claude-Session:/im,
+];
+if (aiMarks.some((pattern) => pattern.test(commitMessage))) {
+  console.error(`
+❌ 커밋 실패!
+❗ AI 공동 작성자(Co-Authored-By)나 생성 도구 표기(Generated with 등)가 있습니다. 그 표기를 지워 주세요.
+`);
+  process.exit(1);
+}
+
 const mergePatterns = [
   /^Merge pull request #\d+/,
   /^Merge branch/,
