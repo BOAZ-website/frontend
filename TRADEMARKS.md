@@ -10,7 +10,7 @@ BOAZ 이름, 로고, 캐릭터, 사진은 BOAZ가 관리합니다.
 |---|---|
 | 로고 | `public/assets/images/BOAZ_logo.svg`, `public/assets/images/og.png`, `public/favicon.ico`, `public/apple-touch-icon.png`, `public/apple-touch-icon-precomposed.png`, `src/shared/assets/pabicon.webp`, `src/shared/assets/icons/BOAZ_logo.svg` |
 | 캐릭터 | `public/assets/images/characters/`, `src/shared/assets/icons/ic_analyze.svg`, `src/shared/assets/icons/ic_engineering.svg`, `src/shared/assets/icons/ic_engineering_track.svg`, `src/shared/assets/icons/ic_visualization.svg`, `src/shared/assets/icons/ic_visualization_track.svg` |
-| 사진 | `public/assets/images/activity/`, `src/shared/assets/banner-img/`, `src/shared/assets/conference-banner-img/` |
+| 사진 | 저장소에 두지 않음. `https://www.bigdataboaz.com/media/`에 올리고 주소로 불러옴 |
 | 일러스트 | `src/shared/assets/icons/ic_target1.svg`~`ic_target3.svg`, `src/shared/assets/icons/ic_value1.svg`~`ic_value3.svg` |
 | README 표지 | README 맨 위 이미지(GitHub 첨부 파일) |
 

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 
-import banner1 from '@/shared/assets/banner-img/1.webp';
-import banner2 from '@/shared/assets/banner-img/2.webp';
-import banner3 from '@/shared/assets/banner-img/3.webp';
-import banner4 from '@/shared/assets/banner-img/4.webp';
-import banner5 from '@/shared/assets/banner-img/5.webp';
 import usePrefersReducedMotion from '@/shared/hooks/use-prefers-reduced-motion';
 
 import * as styles from './banner-slider.css';
 
-const BANNERS = [banner1, banner2, banner3, banner4, banner5];
+const BANNERS = [
+  'https://www.bigdataboaz.com/media/curriculum/banner-1.webp',
+  'https://www.bigdataboaz.com/media/curriculum/banner-2.webp',
+  'https://www.bigdataboaz.com/media/curriculum/banner-3.webp',
+  'https://www.bigdataboaz.com/media/activity/hackathon.webp',
+  'https://www.bigdataboaz.com/media/curriculum/banner-5.webp',
+];
 // 마지막에 첫 번째 복제본을 추가해 무한 루프처럼 보이게 함
-const SLIDES = [...BANNERS, banner1];
+const SLIDES = [...BANNERS, BANNERS[0]];
 const INTERVAL_MS = 3000;
 
 const BannerSlider = () => {

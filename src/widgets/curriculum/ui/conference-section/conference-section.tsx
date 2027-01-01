@@ -2,17 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { useNavigate } from 'react-router';
 
-import conferenceThumbnail1 from '@/shared/assets/conference-banner-img/1.webp';
-import conferenceThumbnail2 from '@/shared/assets/conference-banner-img/2.webp';
-import conferenceThumbnail3 from '@/shared/assets/conference-banner-img/3.webp';
 import RightArrowIcon from '@/shared/assets/icons/ic_arrow_right_black.svg?react';
 import Button from '@/shared/components/button/button';
 import usePrefersReducedMotion from '@/shared/hooks/use-prefers-reduced-motion';
 
 import * as styles from './conference-section.css';
 
-const IMAGES = [conferenceThumbnail1, conferenceThumbnail2, conferenceThumbnail3];
-const SLIDES = [...IMAGES, conferenceThumbnail1];
+const IMAGES = [
+  'https://www.bigdataboaz.com/media/curriculum/conference-1.webp',
+  'https://www.bigdataboaz.com/media/curriculum/conference-2.webp',
+  'https://www.bigdataboaz.com/media/activity/conference.webp',
+];
+const SLIDES = [...IMAGES, IMAGES[0]];
 const INTERVAL_MS = 3000;
 
 const ConferenceSection = () => {
