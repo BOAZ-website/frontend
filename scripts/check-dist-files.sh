@@ -6,7 +6,8 @@
 #   새 형식(예: 글꼴 woff2는 이미 허용)이 필요하면 ALLOWED에 더한다
 set -euo pipefail
 
-ALLOWED='\.(html|js|css|svg|webp|png|jpe?g|gif|ico|txt|woff2?)$'
+# xml은 데이터 덤프일 수 있어 맨 위의 sitemap.xml만 허용한다 (#374)
+ALLOWED='(^sitemap\.xml|\.(html|js|css|svg|webp|png|jpe?g|gif|ico|txt|woff2?))$'
 
 blocked=()
 count=0
