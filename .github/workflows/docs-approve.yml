@@ -1,0 +1,14 @@
+# 짧은 문서 PR 봇 승인 호출 파일 견본. 저장소 .github/workflows/에 같은 이름(docs-approve.yml)으로 복사. 원본 변경은 조직 .github 저장소의 v1 태그 이동으로 반영됨
+# .md만 추가·수정하고 바뀐 줄이 20줄 이하인 PR을 승인만 함. 머지는 작성자가 직접 함(engineering-playbook conventions/code-review.md)
+# edited는 대상 브랜치가 바뀐 때만 실행함. 본문 수정 때마다 실행하면 사람이 취소한 봇 승인이 되살아남
+name: '🤖 docs-approve'
+on:
+  pull_request_target: { types: [opened, synchronize, reopened, ready_for_review, edited] }
+permissions: { contents: read, pull-requests: read, id-token: write }
+jobs:
+  approve:
+    if: github.event.action != 'edited' || github.event.changes.base
+    concurrency:
+      group: docs-approve-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    uses: BOAZ-website/.github/.github/workflows/docs-approve.yml@v1

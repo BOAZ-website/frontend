@@ -6,9 +6,31 @@ reviews:
   high_level_summary: true
   poem: true
   review_status: true
+  review_details: true # 리뷰마다 실제로 읽은 지침 목록을 보여 줌
   collapse_walkthrough: false
   auto_review:
     enabled: true
     drafts: false
 chat:
   auto_reply: true
+# AGENTS.md는 기본으로 읽음. playbook 규칙은 위치만 적어서는 읽지 않으므로 필요한 문서를 직접 지정함(playbook 기본 브랜치에서 읽음)
+# 규칙 문서에는 대상 파일이 적혀 있지 않아 applyTo를 빼면 적용되지 않음
+# backend-docs는 지정하지 않음. 비공개 명세인데 이 저장소는 공개라, 리뷰 댓글에 명세 내용이 인용되면 누구나 볼 수 있음
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      # 공통 규칙
+      - files: 'BOAZ-website/engineering-playbook:conventions/ai-usage.md'
+        applyTo: '**'
+      - files: 'BOAZ-website/engineering-playbook:conventions/doc-writing.md'
+        applyTo: '**/*.md'
+      - files: 'BOAZ-website/engineering-playbook:conventions/doc-style.md'
+        applyTo: '**/*.md'
+      # 웹사이트 규칙
+      - files: 'BOAZ-website/engineering-playbook:products/website.md'
+        applyTo: '**'
+      - files: 'BOAZ-website/engineering-playbook:contracts/api.md'
+        applyTo: 'src/**'
+      - files: 'BOAZ-website/engineering-playbook:contracts/auth.md'
+        applyTo: 'src/**'
